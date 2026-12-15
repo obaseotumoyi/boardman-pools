@@ -1,5 +1,5 @@
 import type { PublicKey, TransactionInstruction } from "@solana/web3.js";
-export const PRICE_SCALE: number; export const TIMEOUT: number; export const DURATIONS: number[];
+export const PRICE_SCALE: number; export const TIMEOUT: number; export const DURATIONS: number[]; export const OPEN_FORS: number[]; export const DEFAULT_OPEN_FOR: number;
 export const SIDE: { UP: number; DOWN: number };
 export const OUTCOME: { NONE: number; UP: number; DOWN: number; VOID: number };
 export const STATUS: { OPEN: number; LIVE: number; SETTLED: number; CANCELLED: number };
@@ -9,7 +9,8 @@ export function configPda(p: PublicKey): PublicKey;
 export function betPda(p: PublicKey, id: bigint | number): PublicKey;
 export function decodeConfig(d: Uint8Array): { admin: PublicKey; resolver: PublicKey; treasury: PublicKey; feeBps: number; nextBetId: bigint } | null;
 export function decodeBet(d: Uint8Array): BetData | null;
-export function ixCreateBet(p: any, creator: PublicKey, next: bigint, coinId: string, side: number, stake: bigint, duration: number): { bet: PublicKey; ix: TransactionInstruction };
+export function ixCreateBet(p: any, creator: PublicKey, next: bigint, coinId: string, side: number, stake: bigint, duration: number, openFor?: number): { bet: PublicKey; ix: TransactionInstruction };
+export function ixRefundExpired(p: any, bet: PublicKey, creator: PublicKey, payer: PublicKey): TransactionInstruction;
 export function ixTakeBet(p: any, bet: string | PublicKey, taker: PublicKey): TransactionInstruction;
 export function ixCancelBet(p: any, bet: string | PublicKey, creator: PublicKey): TransactionInstruction;
 export function ixSettle(p: any, bet: any, creator: any, taker: any, treasury: any, resolver: PublicKey, s: bigint, e: bigint): TransactionInstruction;

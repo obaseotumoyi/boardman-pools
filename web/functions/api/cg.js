@@ -9,7 +9,9 @@ const ALLOWED = [
   /^onchain\/networks\/solana\/trending_pools\?include=base_token(&duration=(1h|6h|24h))?$/,
   /^onchain\/networks\/[a-z0-9_-]{1,30}\/tokens\/[A-Za-z0-9]{20,64}\?include=top_pools$/,
   /^onchain\/networks\/[a-z0-9_-]{1,30}\/tokens\/[A-Za-z0-9]{20,64}\/pools\?sort=h24_volume_usd_desc$/,
-  /^onchain\/networks\/[a-z0-9_-]{1,30}\/pools\/[A-Za-z0-9]{20,64}\/ohlcv\/(minute|hour)\?aggregate=(1|5|15)&limit=\d{1,3}&token=[A-Za-z0-9]{20,64}$/,
+  /^onchain\/networks\/[a-z0-9_-]{1,30}\/pools\/[A-Za-z0-9]{20,64}\/ohlcv\/(minute|hour)\?aggregate=(1|5|15)&limit=\d{1,3}&token=[A-Za-z0-9]{20,64}(&before_timestamp=\d{9,11})?$/,
+  /^onchain\/networks\/solana\/pools\?include=base_token&sort=(h24_tx_count_desc|h24_volume_usd_desc)&page=([1-9]|10)$/,
+  /^onchain\/simple\/networks\/solana\/token_price\/[A-Za-z0-9]{20,64}(,[A-Za-z0-9]{20,64}){0,29}\?include_24hr_price_change=true$/,
   /^onchain\/search\/pools\?query=[^&]{1,60}&network=solana&include=base_token$/,
 ];
 

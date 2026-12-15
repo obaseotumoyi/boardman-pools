@@ -62,8 +62,19 @@ export async function sendIxs(provider: Provider, payer: PublicKey, ixs: Transac
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
   const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight }).add(...ixs);
   const signed = await provider.signTransaction(tx);
-  const sig = await conn.sendRawTransaction(signed.serialize());
-  await conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+  const raw = signed.serialize();
+  let sig: string;
+  try {
+    sig = await conn.sendRawTransaction(raw, { preflightCommitment: "confirmed", maxRetries: 5 });
+  } catch (e: any) {
+    // The public devnet RPC is load-balanced: the node that checks the transaction can lag behind the
+    // one that gave us the blockhash. The signed transaction is still good, so send it once more without
+    // that check instead of failing (and instead of blaming the wallet's network).
+    if (!/blockhash not found/i.test(String(e?.message || e))) throw e;
+    sig = await conn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 5 });
+  }
+  const res = await conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+  if (res.value.err) throw Object.assign(new Error("Transaction failed: " + JSON.stringify(res.value.err)), { sig });
   return sig;
 }
 export async function balanceOf(k: PublicKey) {
@@ -91,6 +102,8 @@ export async function fetchResult(address: string) {
 export const DEVNET_STEPS = "In Phantom: Settings, Developer Settings, turn on Testnet Mode, then choose Solana Devnet.";
 export function plainError(e: any): string {
   const m = String(e?.message || e || "") + " " + String(e?.logs?.join(" ") || "");
+  // Keep the real reason in the console, so a report can include it.
+  try { console.error("[pools] wallet/transaction error:", m, e); } catch { /* ignore */ }
   if (/reject|declin|cancel/i.test(m)) return "You cancelled it in your wallet.";
   // The program's own errors (Anchor codes 6000+).
   if (/Expired|0x1777\b/i.test(m)) return "This bet has expired, so it can't be taken any more. Pick another one.";
@@ -98,12 +111,15 @@ export function plainError(e: any): string {
   if (/OwnBet|0x1778\b/i.test(m)) return "You can't take your own bet.";
   if (/StakeTooSmall|0x1774\b/i.test(m)) return "The stake is below the 0.01 SOL minimum.";
   if (/StakeTooLarge|0x1775\b/i.test(m)) return "The stake is above the 2 SOL maximum.";
-  if (/insufficient|lamports|0x1\b/i.test(m)) return "Not enough test SOL in your wallet.";
-  // The account or program doesn't exist where the wallet looked: it's on mainnet, not devnet.
-  if (/Attempt to debit an account|no record of a prior credit/i.test(m)) return `Your wallet has no test SOL on Solana Devnet. Get free test SOL from the Wallet tab, and check your wallet is on Devnet. ${DEVNET_STEPS}`;
+  if (/already in use|0x0\b/i.test(m)) return "Someone posted at the same moment. Try again.";
+  if (/ConstraintSeeds|0x7d6\b/i.test(m)) return "Someone posted at the same moment. Try again.";
+  if (/blockhash not found|block height exceeded|TransactionExpired|expired/i.test(m)) return "The network was slow. Please try again.";
+  if (/insufficient|0x1\b/i.test(m)) return "Not enough test SOL in your wallet.";
+  // No SOL on devnet at all: the account the wallet pays from doesn't exist here.
+  if (/Attempt to debit an account|no record of a prior credit/i.test(m)) return `Your wallet has no test SOL on Solana Devnet. Get free test SOL from the Wallet tab. If you already have some, check your wallet is on Devnet. ${DEVNET_STEPS}`;
   if (/custom program error: 0x17[0-9a-f]{2}/i.test(m)) return "This bet changed while you were looking. Refresh and try again.";
-  if (/AccountNotFound|ProgramAccountNotFound|could not find account|simulat/i.test(m)) return `Your wallet looks like it's on the wrong network. ${DEVNET_STEPS}`;
-  if (/blockhash not found|block height exceeded|TransactionExpired/i.test(m)) return "The network was slow. Please try again.";
-  if (/fetch|network|timeout/i.test(m)) return "Can't reach the network. Check your connection.";
-  return `Something went wrong. Check your wallet is on Solana Devnet and try again.`;
+  if (/429|Too many requests|rate/i.test(m)) return "The test network is busy. Wait a few seconds and try again.";
+  if (/failed to fetch|NetworkError|timeout|timed out/i.test(m)) return "Can't reach the network. Check your connection.";
+  const why = m.replace(/\s+/g, " ").trim().slice(0, 140);
+  return `That didn't go through${why ? `: ${why}` : ""}. Please try again.`;
 }

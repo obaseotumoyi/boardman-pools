@@ -50,7 +50,10 @@ const bets: DBet[] = [
   Object.assign(live, { taker: ME, status: STATUS.LIVE, matchTs: t0 - 7 * 60, endTs: t0 + 8 * 60, startPrice: 0n });
   const done = mk(ME, BONK, 1, 25, 3600, 140);
   Object.assign(done, { taker: key(6), status: STATUS.SETTLED, matchTs: t0 - 125 * 60, endTs: t0 - 65 * 60, outcome: OUTCOME.UP, startPrice: BigInt(Math.round(0.00002801 * PRICE_SCALE)), endPrice: BigInt(Math.round(0.00002914 * PRICE_SCALE)) });
-  bets.push(live, done);
+  // and one of yours that expired with no taker, refunded
+  const gone = mk(ME, POPCAT, 2, 10, 900, 26 * 60);
+  Object.assign(gone, { status: STATUS.CANCELLED });
+  bets.push(live, done, gone);
 }
 let balance = 2.48;
 const same = (a: number[], b: Uint8Array) => a.every((x, i) => b[i] === x);
@@ -59,6 +62,8 @@ const same = (a: number[], b: Uint8Array) => a.every((x, i) => b[i] === x);
 async function autoSettle() {
   const t = demoNow();
   for (const b of bets) if (b.status === STATUS.LIVE && t >= b.endTs + 30) { try { await demoChain.settle(b.address); } catch { /* already settled */ } }
+  // Stand-in for refund_expired: an untaken bet past its expiry goes back to its poster.
+  for (const b of bets) if (b.status === STATUS.OPEN && t >= b.expiresTs + 30) { b.status = STATUS.CANCELLED; if (b.creator.equals(ME)) balance += Number(b.stake) / 1e9; }
 }
 
 export const demoChain = {
@@ -78,12 +83,13 @@ export const demoChain = {
     const now = demoNow();
     for (const ix of ixs) {
       const d = ix.data;
-      if (same(IX.create_bet, d)) {
+      if (same(IX.create_bet, d) || same(IX.create_bet_v2, d)) {
         const n = d.readUInt32LE(8);
         const coinId = new TextDecoder().decode(d.subarray(12, 12 + n));
         const side = d[12 + n], stake = d.readBigUInt64LE(13 + n), duration = Number(d.readBigInt64LE(21 + n));
+        const openFor = same(IX.create_bet_v2, d) ? Number(d.readBigInt64LE(29 + n)) : 86400;
         const b = mk(payer, coinId, side, 0, duration, 0);
-        Object.assign(b, { stake, createdTs: now, expiresTs: now + 86400 });
+        Object.assign(b, { stake, createdTs: now, expiresTs: now + openFor });
         bets.unshift(b); balance -= Number(stake) / 1e9;
         // Prototype: someone takes your bet a few seconds later.
         setTimeout(() => { if (b.status === STATUS.OPEN) Object.assign(b, { taker: key(5), status: STATUS.LIVE, matchTs: demoNow(), endTs: demoNow() + b.duration }); }, 6000);
@@ -144,6 +150,24 @@ export async function demoCg(p: string): Promise<any> {
       included: list.map(([a, t]) => ({ id: "solana_" + a, attributes: { address: a, name: t[0], symbol: t[1], image_url: "missing.png" } })),
     };
   }
+  if (p.startsWith("onchain/simple/networks/solana/token_price/")) {
+    const mints = p.split("token_price/")[1].split("?")[0].split(",");
+    const tp: Record<string, string> = {}, ch: Record<string, string> = {};
+    for (const m of mints) { const t = TOKENS[m]; if (t) { tp[m] = String(t[2]); ch[m] = String(t[3]); } }
+    return { data: { id: "x", type: "simple_token_price", attributes: { token_prices: tp, h24_price_change_percentage: ch } } };
+  }
+  if (p.startsWith("onchain/networks/solana/pools?")) {
+    // Busiest pools: page 1 only in the prototype.
+    if (!p.endsWith("page=1")) return { data: [], included: [] };
+    const byTrades = p.includes("tx_count");
+    const list = Object.entries(TOKENS).filter(([, t]) => t[0] !== "Bonk Official")
+      .map(([a, t], i) => ({ a, t, trades: [412000, 168000, 96000, 121000, 88000, 54000, 39000][i] || 20000, vol: [912e6, 48e6, 31e6, 22e6, 61e6, 18e6, 9e6][i] || 5e6 }))
+      .sort((x, y) => (byTrades ? y.trades - x.trades : y.vol - x.vol));
+    return {
+      data: list.map(({ a, t, trades, vol }, i) => ({ id: "solana_t" + i, attributes: { address: "Top" + i, base_token_price_usd: String(t[2]), price_change_percentage: { h24: String(t[3]) }, reserve_in_usd: String(DEMO_LIQ[t[0]] ?? DEMO_LIQ[t[1]] ?? 2_000_000), volume_usd: { h24: String(vol) }, transactions: { h24: { buys: Math.round(trades * 0.52), sells: Math.round(trades * 0.48) } } }, relationships: { base_token: { data: { id: "solana_" + a } } } })),
+      included: list.map(({ a, t }) => ({ id: "solana_" + a, attributes: { address: a, name: t[0], symbol: t[1], image_url: "missing.png" } })),
+    };
+  }
   if (p.startsWith("onchain/networks/solana/tokens/") && p.includes("/pools?")) {
     // Pools list: one busy pool against USDC, so the demo uses the same pick rule as the live site.
     const a = p.split("/")[4];
@@ -158,7 +182,8 @@ export async function demoCg(p: string): Promise<any> {
   if (p.includes("/ohlcv/")) {
     const a = p.match(/token=([A-Za-z0-9]+)/)?.[1] || "";
     const t = TOKENS[a] || ["", "", 0.5, 1];
-    const now = demoNow();
+    const bt = Number(p.match(/before_timestamp=(\d+)/)?.[1] || 0);
+    const now = bt ? Math.min(bt, demoNow()) : demoNow();
     const step = p.includes("/minute") ? Number(p.match(/aggregate=(\d+)/)?.[1] || 1) * 60 : 3600;
     const n = Math.min(100, Number(p.match(/limit=(\d+)/)?.[1] || 24));
     const sr = series(t[2], n + 1, (t[3] / 100) * Math.min(1, Math.sqrt((n * step) / 86400))); // shorter windows move less, like real prices
@@ -183,7 +208,7 @@ export async function demoCg(p: string): Promise<any> {
     const q = decodeURIComponent(p.split("query=")[1].split("&")[0]).toLowerCase();
     const list = Object.entries(TOKENS).filter(([, t]) => t[0].toLowerCase().includes(q) || t[1].toLowerCase().includes(q));
     return {
-      data: list.map(([a, t], i) => ({ id: "s" + i, attributes: { address: "Pool" + i, base_token_price_usd: String(t[2]) }, relationships: { base_token: { data: { id: "solana_" + a } } } })),
+      data: list.map(([a, t], i) => ({ id: "s" + i, attributes: { address: "Pool" + i, base_token_price_usd: String(t[2]), price_change_percentage: { h24: String(t[3]) } }, relationships: { base_token: { data: { id: "solana_" + a } } } })),
       included: list.map(([a, t]) => ({ id: "solana_" + a, attributes: { address: a, name: t[0], symbol: t[1], image_url: "missing.png" } })),
     };
   }

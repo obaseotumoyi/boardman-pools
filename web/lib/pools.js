@@ -10,6 +10,9 @@ export const SIDE = { UP: 1, DOWN: 2 };
 export const OUTCOME = { NONE: 0, UP: 1, DOWN: 2, VOID: 3 };
 export const STATUS = { OPEN: 1, LIVE: 2, SETTLED: 3, CANCELLED: 4 };
 export const DURATIONS = [900, 3600, 86400];
+/** How long an untaken bet stays open: 1 hour, 6 hours, 24 hours (the default) or 3 days. */
+export const OPEN_FORS = [3600, 21600, 86400, 259200];
+export const DEFAULT_OPEN_FOR = 86400;
 
 const D = {
   init_config: [23, 235, 115, 232, 168, 96, 1, 231],
@@ -18,6 +21,8 @@ const D = {
   cancel_bet: [17, 248, 130, 128, 153, 227, 231, 9],
   settle: [175, 42, 185, 87, 144, 131, 102, 212],
   refund_timeout: [142, 147, 135, 70, 231, 198, 23, 207],
+  create_bet_v2: [238, 82, 74, 80, 30, 235, 121, 192],
+  refund_expired: [118, 153, 164, 244, 40, 128, 242, 250],
   Config: [155, 12, 170, 224, 30, 250, 204, 130],
   Bet: [147, 23, 35, 59, 15, 75, 155, 32],
 };
@@ -68,17 +73,24 @@ export function decodeBet(data) {
 const sys = { pubkey: SystemProgram.programId, isSigner: false, isWritable: false };
 const acc = (k, w = true, s = false) => ({ pubkey: new PublicKey(k), isSigner: s, isWritable: w });
 
-export function ixCreateBet(programId, creator, nextBetId, coinId, side, stake, duration) {
+export function ixCreateBet(programId, creator, nextBetId, coinId, side, stake, duration, openFor = DEFAULT_OPEN_FOR) {
   const bet = betPda(programId, nextBetId);
+  // 24 hours uses the original instruction, so posting keeps working on a program without v2.
+  const data = openFor === DEFAULT_OPEN_FOR
+    ? new W().bytes(D.create_bet).str(coinId).u8(side).u64(stake).i64(duration).out()
+    : new W().bytes(D.create_bet_v2).str(coinId).u8(side).u64(stake).i64(duration).i64(openFor).out();
   return {
     bet,
     ix: new TransactionInstruction({
       programId,
       keys: [acc(configPda(programId)), acc(bet), acc(creator, true, true), sys],
-      data: Buffer.from(new W().bytes(D.create_bet).str(coinId).u8(side).u64(stake).i64(duration).out()),
+      data: Buffer.from(data),
     }),
   };
 }
+/** Sends an expired, untaken bet's stake back to its poster. Anyone can send it (the scheduled job does). */
+export const ixRefundExpired = (programId, bet, creator, payer) =>
+  new TransactionInstruction({ programId, keys: [acc(bet), acc(creator), acc(payer, false, true)], data: Buffer.from(D.refund_expired) });
 export const ixTakeBet = (programId, bet, taker) =>
   new TransactionInstruction({ programId, keys: [acc(bet), acc(taker, true, true), sys], data: Buffer.from(D.take_bet) });
 export const ixCancelBet = (programId, bet, creator) =>

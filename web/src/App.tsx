@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import cgMark from "./assets/coingecko-mark.png";
 import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import {
-  airdrop, balanceOf, EXPLORER, fetchResult, findWallets, getBet, getBets, getConfig, phantomBrowseLink, plainError,
+  airdrop, balanceOf, DEVNET_STEPS, EXPLORER, fetchResult, findWallets, getBet, getBets, getConfig, phantomBrowseLink, plainError,
   PROGRAM_ID, sendIxs, settleSig, type Bet,
 } from "./chain";
 import { DEMO, demoNow, skip } from "./demo";
-import { betPrices, betSeries, type Candle, isLookalike, isVerified, mintOf, VERIFIED, fmtPct, fmtUsd, fmtUsdShort, history, history24, isThin, LOW_LIQUIDITY_USD, search, tokenInfo, trendingSolana, type Token } from "./cg";
+import { betPrices, betSeries, type Candle, isLookalike, isVerified, mintOf, VERIFIED, fmtPct, fmtUsd, fmtUsdShort, history, history24, isThin, LOW_LIQUIDITY_USD, search, tokenInfo, topSolana, trendingSolana, pricesFor, type Token } from "./cg";
 import {
-  ixCancelBet, ixCreateBet, ixInitConfig, ixTakeBet, otherSide, OUTCOME, PRICE_SCALE, SIDE, STATUS, TIMEOUT, winnings,
+  DEFAULT_OPEN_FOR, ixCancelBet, ixCreateBet, ixInitConfig, ixTakeBet, OPEN_FORS, otherSide, OUTCOME, PRICE_SCALE, SIDE, STATUS, TIMEOUT, winnings,
 } from "../lib/pools.js";
 
 const sol = (l: bigint | number) => (Number(l) / LAMPORTS_PER_SOL).toLocaleString("en-US", { maximumFractionDigits: 3 });
@@ -57,7 +57,8 @@ const avatarColor = (a: string) => ["#6d4bd1", "#0d7c86", "#b4531b", "#1E5AA8", 
 function useRoute() {
   const [h, setH] = useState(location.hash.slice(1) || "/");
   useEffect(() => {
-    const f = () => { setH(location.hash.slice(1) || "/"); };
+    // A new page starts at the top, not at the scroll position of the page you came from.
+    const f = () => { setH(location.hash.slice(1) || "/"); window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior }); };
     addEventListener("hashchange", f);
     return () => removeEventListener("hashchange", f);
   }, []);
@@ -70,7 +71,7 @@ function useIsPhone() {
   useEffect(() => { const mq = matchMedia(q); const f = () => setM(mq.matches); mq.addEventListener("change", f); return () => mq.removeEventListener("change", f); }, []);
   return m;
 }
-const TABS = ["/", "/post", "/mine", "/wallet", "/results"];
+const TABS = ["/", "/post", "/mine", "/activity", "/wallet", "/results", "/settings", "/tokens"];
 const go = (h: string) => { location.hash = h; window.scrollTo(0, 0); };
 function useTick(ms = 1000) {
   const [, s] = useState(0);
@@ -238,6 +239,9 @@ export default function App() {
   else if (route.startsWith("/new/")) page = <NewBet coinId={decodeURIComponent(route.slice(5))} wallet={wallet} toast={toast} />;
   else if (route === "/setup") page = <Setup wallet={wallet} toast={toast} />;
   else if (route === "/help") page = <Help />;
+  else if (route === "/post") page = <TokensPage post />;
+  else if (route.startsWith("/tokens")) page = <TokensPage tab={(["all", "trending", "traded", "fav"].includes(route.slice(8)) ? route.slice(8) : undefined) as TokTab | undefined} />;
+  else if (route === "/settings" || route === "/wallet") page = <SettingsPage wallet={wallet} />;
   else page = <Home wallet={wallet} view={TABS.includes(route) ? route : "/"} phone={phone} />;
 
   return (
@@ -247,8 +251,9 @@ export default function App() {
         <div className="wrap">
           <header className="top">
             <a className="logo" href="#/"><b style={{ fontWeight: 800 }}>Board<span>man</span></b><small>Pools</small></a>
-            <span className="pill pill-warn"><span className="hide-xs">Solana </span>devnet</span>
+            <span className="pill pill-warn net-pill"><span className="hide-xs">Solana </span>devnet</span>
             <span className="grow" />
+            {!phone && <TopNav route={route} />}
             <WalletButton wallet={wallet} />
           </header>
           {route === "/" && phone && <h1 className="hero-phone">Up or down? Take someone on.</h1>}
@@ -268,6 +273,7 @@ export default function App() {
         <nav aria-label="Help and rules" className="row wrap-row"><a href="#/help">Help</a><a href="#/help">How results are decided</a><a href="#/help">Terms</a></nav>
       </footer>
       {phone && <PhoneNav route={route} />}
+      <Tour />
       {toastState && (
         <div className={`toast-wrap${phone ? " above-nav" : ""}`} role="status" aria-live="polite">
           <div className={`toast${toastState.bad ? " bad" : ""}`}>
@@ -291,13 +297,13 @@ function WalletButton({ wallet }: { wallet: Wallet }) {
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
   if (!wallet.pk)
-    return <button className="btn btn-dark btn-sm" onClick={wallet.connect} aria-busy={wallet.busy}>{wallet.busy ? <><span className="spinner" aria-hidden="true" />Connecting</> : "Connect wallet"}</button>;
+    return <button className="btn btn-dark btn-sm" data-tour="wallet" onClick={wallet.connect} aria-busy={wallet.busy}>{wallet.busy ? <><span className="spinner" aria-hidden="true" />Connecting</> : "Connect wallet"}</button>;
   const addr = wallet.pk.toBase58();
   const bal = wallet.balance === null ? null : wallet.balance;
   const copy = async () => { try { await navigator.clipboard.writeText(addr); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard blocked */ } };
   return (
     <div className="wmenu" ref={ref}>
-      <button className="btn btn-secondary btn-sm wbtn" onClick={() => setOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={open} aria-label={`Wallet ${short(addr)}${bal !== null ? `, ${bal.toFixed(2)} SOL` : ""}`}>
+      <button className="btn btn-secondary btn-sm wbtn" data-tour="wallet" onClick={() => setOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={open} aria-label={`Wallet ${short(addr)}${bal !== null ? `, ${bal.toFixed(2)} SOL` : ""}`}>
         <Avatar a={addr} />
         <span className="num wbal">{bal === null ? <span className="sk sk-word" /> : `${bal.toFixed(2)} SOL`}</span>
         <svg className="wchev" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
@@ -318,13 +324,13 @@ function WalletButton({ wallet }: { wallet: Wallet }) {
 // ================================================================ home
 function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; phone?: boolean }) {
   const [sheet, setSheet] = useState(false);
-  const [mineTab, setMineTab] = useState<"active" | "history">("active");
+  const [mineTab, setMineTab] = useState<"active" | "history" | "activity">(view === "/activity" ? "activity" : "active");
+  useEffect(() => { if (view === "/activity") setMineTab("activity"); }, [view]);
   useTick(1000);
   const [bets, setBets] = useState<Bet[] | null>(null);
   const [err, setErr] = useState(false);
-  const [trend, setTrend] = useState<Token[] | null>(null);
-  const [q, setQ] = useState("");
-  const [results, setResults] = useState<Token[] | null>(null);
+  const trending = useTokens(trendingSolana, "trending");
+  const traded = useTokens(() => topSolana("trades", 1), "traded");
   const [searching, setSearching] = useState(false);
   const [len, setLen] = useState(0);
   const [fSide, setFSide] = useState(0); // the side you'd take
@@ -333,13 +339,6 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
   const [sort, setSort] = useState("new");
   const load = useCallback(() => { setErr(false); getBets().then(setBets).catch(() => setErr(true)); }, []);
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
-  useEffect(() => { trendingSolana().then(setTrend).catch(() => setTrend([])); }, []);
-  useEffect(() => {
-    if (q.trim().length < 2) { setResults(null); return; }
-    setSearching(true);
-    const t = setTimeout(() => search(q).then(setResults).catch(() => setResults([])).finally(() => setSearching(false)), 350);
-    return () => clearTimeout(t);
-  }, [q]);
 
   const me = wallet.pk?.toBase58();
   const allOpen = (bets || []).filter((b) => b.status === STATUS.OPEN && now() < b.expiresTs);
@@ -360,17 +359,9 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
 
   const postBlock = (
     <section className="card pop stack" aria-labelledby="post">
-      <h2 id="post" className="hl">Post a bet on any token</h2>
-      <label className="search">
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-        <span className="sr-only">Search a token</span>
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: SOL, BONK, a coin that launched today" autoComplete="off" />
-        {searching && <span className="spinner" aria-label="Searching" />}
-      </label>
-      {results && <div className="stack-8">{results.length === 0 && <p className="sub">Nothing found on Solana. Try the token's symbol.</p>}{results.map((t) => <TokenRow key={t.coinId} t={t} />)}</div>}
-      {!phone && !results && trend && trend.length > 0 && (
-        <div className="chips" aria-label="Trending tokens">{trend.slice(0, 6).map((t) => <a key={t.coinId} className="chip" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none", color: "inherit" }} href={`#/new/${encodeURIComponent(t.coinId)}`}>{t.symbol}</a>)}</div>
-      )}
+      <div className="row between"><h2 id="post" className="hl">Post a bet on any token</h2><a className="see-all callout" href="#/tokens">All tokens</a></div>
+      <TokenSearch onActive={setSearching} />
+      {!searching && <Recents title="Recent" />}
     </section>
   );
   const filterFields = (
@@ -387,7 +378,7 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
   );
   const nFilters = (fSide ? 1 : 0) + (fStake !== "any" ? 1 : 0) + (fToken ? 1 : 0);
   const openBlock = (
-    <section className="stack-8" aria-labelledby="open">
+    <section className="stack-8" aria-labelledby="open" data-tour="open">
       <div className="row between"><h2 id="open" className="t2">{phone ? "Open bets" : "Open bets: take the other side"}</h2>{live > 0 && <span className="sub num live-now" title="Taken and counting down. Open bets are below."><span className="live-dot-s" aria-hidden="true" />{live} {live === 1 ? "bet" : "bets"} live now</span>}</div>
       <div className={`chips${phone ? " chips-scroll" : ""}`} role="group" aria-label="Filter by length">
         <button type="button" className="chip lenchip" aria-pressed={len === 0} onClick={() => setLen(0)}>{phone ? "All" : "All lengths"} <span className="count num">{filtered.length} open</span></button>
@@ -422,7 +413,7 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
   );
   const settledBlock = (
     <section className="stack-8" aria-labelledby="done">
-      <div className="row head-i"><h2 id="done" className="t2">{phone ? "Results" : "Just settled"}</h2><InfoTip id="settled" label="Just settled">Real bets, decided by CoinGecko's price and paid out on Solana.</InfoTip></div>
+      <div className="row head-i"><h2 id="done" className="t2">Recent results</h2><InfoTip id="settled" label="Just settled">Real bets, decided by CoinGecko's price and paid out on Solana.</InfoTip></div>
       {settled.length === 0 ? <div className="card sub">No results yet. Finished bets show up here.</div> : <div className="stack-8">{settled.map((b) => <SettledRow key={b.address} b={b} />)}</div>}
     </section>
   );
@@ -441,14 +432,8 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
       )}
     </section>
   );
-  const trendBlock = (
-    <section className="stack-8" aria-labelledby="trend">
-      <div className="row head-i"><h2 id="trend" className="t2">{phone ? "Trending on Solana" : "Trending on Solana right now"}</h2><InfoTip id="trend" label="Trending on Solana">The long tail: tokens people are trading today, from CoinGecko's onchain data.</InfoTip></div>
-      {!trend && <div className="stack-8">{[0, 1, 2].map((i) => <div key={i} className="sk" style={{ height: 64 }} />)}</div>}
-      {trend && <div className={phone ? "stack-8" : "grid-cards"}>{trend.map((t) => <TokenRow key={t.coinId} t={t} />)}</div>}
-      {trend && <CgCredit className="near" />}
-    </section>
-  );
+  const trendBlock = <TokenSection id="trend" title="Trending on Solana" info="The long tail: tokens people are piling into today, from CoinGecko's onchain trending pools." list={trending} href="#/tokens/trending" />;
+  const tradedBlock = <TokenSection id="traded" title="Most traded" info="Solana tokens with the most trades in the last 24 hours, from CoinGecko's onchain pools." list={traded} href="#/tokens/traded" meta="trades" />;
   const howBlock = <HowItWorks phone={false} />;
 
   const active = mine.filter((b) => b.status === STATUS.OPEN || b.status === STATUS.LIVE);
@@ -464,8 +449,9 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
                 <div className="seg seg-wide" role="tablist" aria-label="Your bets">
                   <button type="button" role="tab" aria-selected={mineTab === "active"} onClick={() => setMineTab("active")}>Active <span className="num">{active.length}</span></button>
                   <button type="button" role="tab" aria-selected={mineTab === "history"} onClick={() => setMineTab("history")}>History <span className="num">{history.length}</span></button>
+                  <button type="button" role="tab" aria-selected={mineTab === "activity"} onClick={() => setMineTab("activity")}>Activity</button>
                 </div>
-                {list.length === 0
+                {mineTab === "activity" ? <Activity bets={(bets || []).filter((b) => b.creator.toBase58() === me || b.taker.toBase58() === me)} me={me!} /> : list.length === 0
                   ? (mineTab === "active"
                     ? <div className="card stack-8"><p className="sub">No active bets. Post one, or take someone's from the open bets.</p><div className="row wrap-row"><a className="btn btn-primary" href={phone ? "#/post" : "#/"}>Post a bet</a>{phone && <a className="btn btn-secondary" href="#/">See open bets</a>}</div></div>
                     : <div className="card sub">No finished bets yet. Your wins and losses show up here.</div>)
@@ -475,22 +461,22 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
           </section>
   );
 
+  if (view === "/mine" || view === "/activity") return <div className="stack">{phone ? null : <h1 className="t1">My bets</h1>}{mineSplit}</div>;
   if (phone) {
-    if (view === "/post") return <div className="stack">{postBlock}{!results && trendBlock}</div>;
-    if (view === "/mine") return <div className="stack">{mineSplit}</div>;
-    if (view === "/wallet") return <div className="stack"><WalletTab wallet={wallet} mine={mine} /></div>;
     return (
       <div className="stack">
         <GetStarted wallet={wallet} />
         {gsGone() && wallet.pk && <Faucet wallet={wallet} />}
-        {openBlock}
-        {settled.length > 0 && (
-          <section className="stack-8" aria-labelledby="done">
-            <div className="row head-i"><h2 id="done" className="t2">Just settled</h2><InfoTip id="settled" label="Just settled">Real bets, decided by CoinGecko's price and paid out on Solana.</InfoTip></div>
-            <div className="stack-8">{settled.slice(0, 3).map((b) => <SettledRow key={b.address} b={b} />)}</div>
-          </section>
+        <TokenSearch onActive={setSearching} />
+        {!searching && (
+          <>
+            {openBlock}
+            <Recents />
+            {trendBlock}
+            {tradedBlock}
+            {settled.length > 0 && settledBlock}
+          </>
         )}
-        <HowItWorks phone />
       </div>
     );
   }
@@ -500,9 +486,9 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
       <div className="stack">
         <GetStarted wallet={wallet} />
         {openBlock}
-        {settled.length > 0 && settledBlock}
         {me && mineSplit}
-        {trendBlock}
+        <div className="two-lists">{trendBlock}{tradedBlock}</div>
+        {settled.length > 0 && settledBlock}
       </div>
       <aside className="stack sticky" aria-label="Post a bet and how it works">
         {postBlock}
@@ -554,10 +540,12 @@ function InfoTip({ id, label, children }: { id: string; label: string; children:
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    const onDown = (e: PointerEvent) => { if (wrap.current && !wrap.current.contains(e.target as Node)) close(); };
+    // Close on click, not on press: the press would collapse the tip and move the layout before the
+    // click lands, so a tap on a button below (like Take) would miss it.
+    const onDown = (e: MouseEvent) => { if (wrap.current && !wrap.current.contains(e.target as Node)) close(); };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onDown);
-    return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("pointerdown", onDown); };
+    document.addEventListener("click", onDown);
+    return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("click", onDown); };
   }, [open, close]);
   return (
     <span className="itip" ref={wrap} onPointerEnter={() => { hold.current = true; }} onPointerLeave={() => { hold.current = false; if (open) autoHide(); }}>
@@ -606,7 +594,7 @@ function OpenRow({ b, me }: { b: Bet; me?: string }) {
       <span className="or-icon"><TokenIcon t={t} /></span>
       <span className="or-name hl"><TokenName t={t} /></span>
       <span className="or-move"><PriceMove t={t} secs={b.duration} /></span>
-      <span className="or-meta sub clip">{mins(b.duration)} · {mineBet ? "You say" : "Says"} <span className={b.creatorSide === SIDE.UP ? "up-t" : "down-t"} style={{ fontWeight: 600 }}>{sideName(b.creatorSide)}</span> · {agoShort(b.createdTs)}</span>
+      <span className="or-meta sub clip">{mins(b.duration)} · {mineBet ? "You say" : "Says"} <span className={b.creatorSide === SIDE.UP ? "up-t" : "down-t"} style={{ fontWeight: 600 }}>{sideName(b.creatorSide)}</span> · {b.expiresTs - now() < 3600 ? <span className="warn-t">{expiresIn(b.expiresTs)}</span> : agoShort(b.createdTs)}</span>
       <span className="or-act">
         {mineBet ? <><span className="num callout">{sol(b.stake)} SOL</span><span className="sub">Yours: waiting for a taker</span></> : <>
           <span className="num hl win">Win {sol(winnings(b))} SOL</span>
@@ -651,7 +639,6 @@ function WalletTab({ wallet, mine }: { wallet: Wallet; mine: Bet[] }) {
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => wallet.refresh()}>Refresh</button>
           <a className="btn btn-secondary btn-sm" href={EXPLORER("address", addr)} target="_blank" rel="noopener noreferrer">Explorer<span className="sr-only"> (opens in a new tab)</span></a>
         </div>
-        <div className="row between wrap-row"><span className="callout ink-2">Bet alerts</span><AlertsButton /></div>
         <button type="button" className="btn btn-quiet btn-sm" style={{ alignSelf: "flex-start", paddingLeft: 0 }} onClick={wallet.disconnect}>Disconnect</button>
       </section>
       <Faucet wallet={wallet} />
@@ -659,22 +646,34 @@ function WalletTab({ wallet, mine }: { wallet: Wallet; mine: Bet[] }) {
   );
 }
 
+const NAV: [string, string, JSX.Element, string?][] = [
+  ["/", "Home", <path key="a" d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" />],
+  ["/tokens", "Tokens", <g key="t"><circle cx="9" cy="9" r="5" /><circle cx="15" cy="15" r="5" /></g>],
+  ["/post", "Post", <path key="b" d="M12 6v12M6 12h12" />, "post"],
+  ["/mine", "My bets", <g key="c"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 9h8M8 13h8M8 17h5" /></g>, "mine"],
+  ["/settings", "Settings", <g key="d"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></g>, "settings"],
+];
+const navHere = (route: string) => (route === "/wallet" ? "/settings" : route === "/activity" ? "/mine" : route.startsWith("/tokens") ? "/tokens" : TABS.includes(route) ? route : "");
 function PhoneNav({ route }: { route: string }) {
-  const items: [string, string, JSX.Element][] = [
-    ["/", "Bets", <path key="a" d="M4 6h16M4 12h16M4 18h10" />],
-    ["/post", "Post", <path key="b" d="M12 5v14M5 12h14" />],
-    ["/mine", "Mine", <g key="c"><circle cx="12" cy="8" r="4" /><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6" /></g>],
-    ["/wallet", "Wallet", <g key="d"><rect x="3" y="6" width="18" height="13" rx="3" /><path d="M16 12.5h2M3 9h18" /></g>],
-  ];
-  const here = TABS.includes(route) ? route : "";
+  const here = navHere(route);
   return (
     <nav className="phone-nav" aria-label="Main">
-      {items.map(([to, label, icon]) => (
-        <a key={to} href={`#${to}`} aria-current={here === to ? "page" : undefined} className={to === "/post" ? "pn-post" : undefined}>
-          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>
+      {NAV.map(([to, label, icon, tour]) => (
+        <a key={to} href={`#${to}`} aria-current={here === to ? "page" : undefined} className={to === "/post" ? "pn-post" : undefined} data-tour={tour}>
+          <span className="pn-ico"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={to === "/post" ? 2.5 : 2} strokeLinecap="round" strokeLinejoin="round">{icon}</svg></span>
           <span>{label}</span>
         </a>
       ))}
+    </nav>
+  );
+}
+/** Desktop: the same places as the phone tab bar, in the header. */
+function TopNav({ route }: { route: string }) {
+  const here = navHere(route);
+  return (
+    <nav className="top-nav" aria-label="Main">
+      {NAV.filter(([to]) => to !== "/post").map(([to, label, , tour]) => <a key={to} className={to === "/" ? "tn-home" : undefined} href={`#${to}`} aria-current={here === to ? "page" : undefined} data-tour={tour}>{label}</a>)}
+      <a className="btn btn-primary btn-sm" href="#/post" aria-current={here === "/post" ? "page" : undefined} data-tour="post">Post a bet</a>
     </nav>
   );
 }
@@ -697,7 +696,7 @@ function OpenCard({ b, me }: { b: Bet; me?: string }) {
       <div className="row callout ocard-who">
         <Avatar a={b.creator.toBase58()} me={mineBet} />
         <span className="grow clip" title={mineBet ? "Your bet" : `Posted by ${short(b.creator.toBase58())}`}>{mineBet ? "You say" : "Says"} <Side s={b.creatorSide} /></span>
-        <span className="sub num">{agoShort(b.createdTs)}</span>
+        <span className={`sub num${b.expiresTs - now() < 3600 ? " warn-t" : ""}`}>{b.expiresTs - now() < 3600 ? expiresIn(b.expiresTs) : agoShort(b.createdTs)}</span>
       </div>
       {mineBet
         ? <span className="btn btn-sm btn-secondary ocard-cta">Yours: waiting for a taker</span>
@@ -714,17 +713,24 @@ function Move({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
   const [pts, setPts] = useState<number[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (settled || b.status !== STATUS.LIVE || !t) return;
+    if ((!settled && b.status !== STATUS.LIVE) || !t) return;
     let live = true;
-    const load = () => betPrices(t, b.matchTs, Math.min(now(), b.endTs))
-      .then((p) => { if (live) { setPts(p); setFailed(false); } })
+    // Same prices as the bet page and the settler: the last closed minute before the start, then
+    // only minutes that began after it (the minute the bet started in is skipped).
+    const load = () => betSeries(t, b.matchTs, Math.min(now(), b.endTs))
+      .then((c) => { const p = c.length ? [c[0][1], ...c.slice(1).filter((x) => x[0] > b.matchTs).map((x) => x[1])] : []; if (live) { setPts(p); setFailed(false); } })
       .catch(() => { if (live) setFailed(true); });
     load();
-    const id = setInterval(() => { if (now() < b.endTs + 60) load(); }, 30_000);
-    return () => { live = false; clearInterval(id); };
+    // A finished bet's prices don't change: load them once.
+    const id = settled ? undefined : setInterval(() => { if (now() < b.endTs + 60) load(); }, 30_000);
+    return () => { live = false; if (id) clearInterval(id); };
   }, [b.address, b.status, t?.pool]); // eslint-disable-line
   if (b.status !== STATUS.LIVE && !settled) return null;
-  let series = settled ? [Number(b.startPrice), Number(b.endPrice)] : pts;
+  // Finished bets: the minute prices in between, pinned to the start and end prices recorded on chain
+  // (so the line ends exactly where the result was decided).
+  let series = settled
+    ? [Number(b.startPrice) / PRICE_SCALE, ...(pts || []).slice(1), Number(b.endPrice) / PRICE_SCALE]
+    : pts;
   // Just started, or a quiet token: finish the line on the live price, like the bet page's chart.
   if (series && !settled && series.length < 2 && t?.price && isFinite(t.price)) series = series.length ? [series[0], t.price] : [t.price, t.price];
   if (!series) return failed ? null : <span className="move sk" role="status"><span className="sr-only">Loading price move</span></span>;
@@ -782,7 +788,7 @@ function MineRow({ b, me }: { b: Bet; me: string }) {
   return (
     <a className="tile" href={`#/b/${b.address}`}>
       <TokenIcon t={t} />
-      <span className="grow"><span className="hl row" style={{ gap: 6 }}><TokenName t={t} /> <Side s={mySide} /></span><span className="sub num clip" style={{ display: "block" }}>{sol(b.stake)} SOL · {mins(b.duration)}</span>{b.status === STATUS.LIVE && now() < b.endTs ? <span className="sub num clip" style={{ display: "block" }}>{endsText(b.endTs, true)}</span> : b.status === STATUS.OPEN ? <span className="sub clip" style={{ display: "block" }}>Waiting for a taker</span> : null}</span>
+      <span className="grow"><span className="hl row" style={{ gap: 6 }}><TokenName t={t} /> <Side s={mySide} /></span><span className="sub num clip" style={{ display: "block" }}>{sol(b.stake)} SOL · {mins(b.duration)}</span>{b.status === STATUS.LIVE && now() < b.endTs ? <span className="sub num clip" style={{ display: "block" }}>{endsText(b.endTs, true)}</span> : b.status === STATUS.OPEN ? <span className="sub clip" style={{ display: "block" }}>Waiting for a taker · {expiresIn(b.expiresTs)}</span> : null}</span>
       <span className="tile-end"><Move b={b} t={t} mySide={mySide} />{status}</span>
     </a>
   );
@@ -803,7 +809,7 @@ function GetStarted({ wallet }: { wallet: Wallet }) {
   const funded = connected && wallet.balance !== null && wallet.balance >= 0.1;
   if (hidden || (net && connected && funded)) return null;
   const done = [net, connected, funded].filter(Boolean).length;
-  const getSol = async () => { setBusy(true); setErr(""); try { await airdrop(wallet.pk!); wallet.refresh(); } catch (e) { setErr((e as Error)?.message || "The test-SOL tap didn't answer. Try again in a minute."); } setBusy(false); };
+  const getSol = async () => { setBusy(true); setErr(""); try { const n = await airdrop(wallet.pk!); logLocal(wallet.pk!.toBase58(), `Got ${n} free test SOL`); wallet.refresh(); } catch (e) { setErr((e as Error)?.message || "The test-SOL tap didn't answer. Try again in a minute."); } setBusy(false); };
   const next = !net ? 1 : !connected ? 2 : 3;
   const Step = ({ n, ok, title, children }: { n: number; ok: boolean; title: string; children?: React.ReactNode }) => (
     <li className={`gs-step${ok ? " ok" : ""}${n === next ? " now" : ""}`} aria-current={n === next ? "step" : undefined}>
@@ -840,7 +846,7 @@ function Faucet({ wallet }: { wallet: Wallet }) {
   if (!msg?.ok && wallet.balance !== null && wallet.balance >= 0.1) return null;
   const ask = async () => {
     setBusy(true); setMsg(null);
-    try { const n = await airdrop(wallet.pk!); setMsg({ text: `${n} test SOL is in your wallet. You're ready to bet.`, ok: true }); wallet.refresh(); }
+    try { const n = await airdrop(wallet.pk!); logLocal(wallet.pk!.toBase58(), `Got ${n} free test SOL`); setMsg({ text: `${n} test SOL is in your wallet. You're ready to bet.`, ok: true }); wallet.refresh(); }
     catch (e) { setMsg({ text: (e as Error)?.message || "The test-SOL tap didn't answer. Try again in a minute." }); }
     setBusy(false);
   };
@@ -975,11 +981,13 @@ function TokenRow({ t }: { t: Token }) {
 // ================================================================ post a bet
 function NewBet({ coinId, wallet, toast }: { coinId: string; wallet: Wallet; toast: (t: Toast) => void }) {
   const t = useToken(coinId);
+  useRecordRecent(t);
   const [side, setSide] = useState<number>(0);
   const [needSide, setNeedSide] = useState(false);
   const sidesRef = useRef<HTMLDivElement>(null);
   const [stake, setStake] = useState(0.1);
   const [dur, setDur] = useState(900);
+  const [openFor, setOpenFor] = useState(defaultOpenFor);
   const [busy, setBusy] = useState(false);
   const lamports = BigInt(Math.round(stake * LAMPORTS_PER_SOL));
   const win = (lamports * 2n * 9700n) / 10000n;
@@ -997,7 +1005,7 @@ function NewBet({ coinId, wallet, toast }: { coinId: string; wallet: Wallet; toa
     try {
       const cfg = await getConfig();
       if (!cfg) throw new Error("not configured");
-      const { bet, ix } = ixCreateBet(PROGRAM_ID, wallet.pk, cfg.nextBetId, coinId, side, lamports, dur);
+      const { bet, ix } = ixCreateBet(PROGRAM_ID, wallet.pk, cfg.nextBetId, coinId, side, lamports, dur, openFor);
       const sig = await sendIxs(wallet.provider, wallet.pk, [ix]);
       toast({ text: "Bet posted. Share it, or wait for someone to take it.", link: EXPLORER("tx", sig) });
       wallet.refresh();
@@ -1013,6 +1021,7 @@ function NewBet({ coinId, wallet, toast }: { coinId: string; wallet: Wallet; toa
         <div className="row">
           <TokenIcon t={t} size="lg" />
           <div className="grow"><h1 id="nb" className="t1 clip">{t ? t.name : "Loading token"}</h1><p className="sub">{t?.symbol}{t?.price ? ` · ${fmtUsd(t.price)} now` : ""}</p>{(isVerified(t) || isLookalike(t)) && <div className="row badges" style={{ marginTop: 4 }}><TrustBadge t={t} /></div>}</div>
+          {t && <FavButton t={t} />}
         </div>
         <TokenFacts t={t} />
         {noMarket && (
@@ -1036,6 +1045,11 @@ function NewBet({ coinId, wallet, toast }: { coinId: string; wallet: Wallet; toa
         <div className="stack-8">
           <span className="callout" style={{ fontWeight: 600 }}>How long</span>
           <div className="chips four" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>{LENGTHS.map((d) => <button key={d.s} type="button" className="chip" aria-pressed={dur === d.s} onClick={() => setDur(d.s)}>{d.label}</button>)}</div>
+        </div>
+        <div className="stack-8">
+          <div className="row head-i"><span className="callout" style={{ fontWeight: 600 }}>Open for</span><InfoTip id="open-for" label="how long it stays open">How long others can take your bet. If nobody takes it by then, your stake comes back to your wallet by itself. You can also cancel it any time before that.</InfoTip></div>
+          <div className="chips four" role="group" aria-label="Open for">{OPEN_FORS.map((s) => <button key={s} type="button" className="chip" aria-pressed={openFor === s} onClick={() => setOpenFor(s)}>{openForLabel(s)}</button>)}</div>
+          <p className="sub" style={{ margin: 0 }}>Expires {clock(now() + openFor)} if nobody takes it.{openFor === defaultOpenFor() ? " This is your default; change it in Settings." : ""}</p>
         </div>
         <div className="stack-8">
           <div className="row head-i"><span className="callout" style={{ fontWeight: 600 }}>Your stake</span><InfoTip id="post-terms" label="how a bet pays">If you're right, you get both stakes, less a 3% fee. The clock starts when someone takes your bet. Same price at the end: both stakes are refunded. You can cancel any time before it's taken.</InfoTip></div>
@@ -1080,6 +1094,23 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
   const [mode, setMode] = useState<"line" | "candles">(() => { try { return localStorage.getItem("pools.chart") === "candles" ? "candles" : "line"; } catch { return "line"; } });
   const [hover, setHover] = useState<number | null>(null);
   const plotRef = useRef<HTMLDivElement>(null);
+  // Zoom: how many times closer (1 = whole window) and the right edge of the view (null = latest).
+  const [zoom, setZoom] = useState(1);
+  const [vEnd, setVEnd] = useState<number | null>(null);
+  const zoomRef = useRef<(f: number, frac: number) => void>(() => {});
+  const panRef = useRef<(frac: number) => void>(() => {});
+  const pinch = useRef<{ pts: Map<number, number>; d0: number; m0: number } | null>(null);
+  useEffect(() => {
+    const el = plotRef.current; if (!el) return;
+    // Pinch on a trackpad (ctrl + wheel) zooms around the pointer; sideways scroll pans when zoomed.
+    const onWheel = (e: WheelEvent) => {
+      const r = el.getBoundingClientRect(), frac = (e.clientX - r.left) / r.width;
+      if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomRef.current(Math.exp(-e.deltaY * 0.01), frac); }
+      else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) { e.preventDefault(); panRef.current((e.shiftKey ? e.deltaY : e.deltaX) / r.width); }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  });
   const pick = (m: "line" | "candles") => { setMode(m); try { localStorage.setItem("pools.chart", m); } catch { /* private mode */ } };
   useEffect(() => {
     if (!t) return;
@@ -1130,13 +1161,35 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
   const base = pts[0][1];
   const last = pts[pts.length - 1][1];
   const candles = hist.concat(pts).filter((p) => p[2] !== undefined && isFinite(p[2]!));
-  const vals = pts.concat(hist).map((p) => p[1]).concat(base, ...(mode === "candles" ? candles.flatMap((c) => [c[3]!, c[4]!]) : []));
+  // The visible part of the window. Zoomed in, the view keeps to the latest prices unless panned.
+  const full = x1 - x0 || 1;
+  const allTs = hist.concat(pts).map((p) => p[0]).sort((a, b) => a - b);
+  let gap = Infinity; for (let i = 1; i < allTs.length; i++) if (allTs[i] > allTs[i - 1]) gap = Math.min(gap, allTs[i] - allTs[i - 1]);
+  const maxZoom = Math.max(1, Math.min(32, full / ((isFinite(gap) ? gap : full / 8) * 8)));
+  const z = Math.min(zoom, maxZoom);
+  const vspan = full / z;
+  const lastTs = started && !settled ? Math.min(tNow, x1) : pts[pts.length - 1][0];
+  const vx1 = Math.min(x1, Math.max(x0 + vspan, vEnd ?? Math.min(x1, lastTs + vspan * 0.08)));
+  const vx0 = vx1 - vspan;
+  const inView = (p: Candle) => p[0] >= vx0 - vspan * 0.05 && p[0] <= vx1 + vspan * 0.05;
+  const visPts = z > 1 ? pts.concat(hist).filter(inView) : pts.concat(hist);
+  const visC = z > 1 ? candles.filter(inView) : candles;
+  const vals = (visPts.length ? visPts : pts).map((p) => p[1]).concat(z > 1 ? [] : [base], ...(mode === "candles" ? visC.flatMap((c) => [c[3]!, c[4]!]) : []));
   let lo = Math.min(...vals), hi = Math.max(...vals);
   // Never stretch a tiny move to the full height: show at least about ±0.4% around the start price.
   const minHalf = Math.abs(base) * 0.004;
   if (hi - lo < 2 * minHalf) { const mid = (hi + lo) / 2; lo = mid - minHalf; hi = mid + minHalf; }
   const m = (hi - lo) * 0.18 || hi * 0.002 || 1; lo -= m; hi += m;
-  const X = (ts: number) => ((Math.min(Math.max(ts, x0), x1) - x0) / (x1 - x0 || 1)) * W;
+  const X = z > 1 ? (ts: number) => ((ts - vx0) / vspan) * W : (ts: number) => ((Math.min(Math.max(ts, x0), x1) - x0) / (x1 - x0 || 1)) * W;
+  zoomRef.current = (f: number, frac: number) => {
+    const nz = Math.min(maxZoom, Math.max(1, z * f));
+    if (nz === z) return;
+    if (nz <= 1.001) { setZoom(1); setVEnd(null); return; }
+    const at = vx0 + frac * vspan, ns = full / nz;
+    setZoom(nz); setVEnd(Math.min(x1, Math.max(x0 + ns, at - frac * ns + ns)));
+  };
+  panRef.current = (frac: number) => { if (z <= 1) return; setVEnd(Math.min(x1, Math.max(x0 + vspan, vx1 + frac * vspan))); };
+  const resetZoom = () => { setZoom(1); setVEnd(null); };
   const Y = (v: number) => pad + (1 - (v - lo) / (hi - lo)) * (H - 2 * pad);
   const xy = pts.map((p) => [X(p[0]), Y(p[1])] as [number, number]);
   // Smooth line through the points without overshooting (monotone curve).
@@ -1171,9 +1224,11 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
   const [ex, ey] = xy[xy.length - 1];
   const nowX = started && !settled && tNow < b.endTs ? X(tNow) : W;
   // Time ticks: every 5 min (15 min bets), 15 min (1 hour), 6 hours (1 day and the 24 h view).
-  const span = x1 - x0, step = span <= 1800 ? 300 : span <= 7200 ? 900 : span <= 86400 ? 6 * 3600 : 12 * 3600;
-  const ticks: number[] = []; for (let tk = Math.ceil(x0 / step) * step; tk < x1; tk += step) if (tk - x0 > span * 0.18 && x1 - tk > span * 0.25 && (!started || Math.abs(tk - b.matchTs) > step / 2)) ticks.push(tk);
-  const cw = Math.max(2, Math.min(14, (W / Math.max(1, started ? span / (span > 7200 ? 900 : 60) : candles.length)) * 0.6));
+  const ax0 = z > 1 ? vx0 : x0, ax1 = z > 1 ? vx1 : x1;
+  const span = ax1 - ax0, step = span <= 600 ? 60 : span <= 1800 ? 300 : span <= 7200 ? 900 : span <= 4 * 3600 ? 3600 : span <= 86400 ? 6 * 3600 : 12 * 3600;
+  const ticks: number[] = []; for (let tk = Math.ceil(ax0 / step) * step; tk < ax1; tk += step) if (tk - ax0 > span * 0.18 && ax1 - tk > span * 0.25 && (!started || Math.abs(tk - b.matchTs) > step / 2)) ticks.push(tk);
+  const nC = z > 1 ? Math.max(1, visC.length) : started ? full / (full > 7200 ? 900 : 60) : candles.length;
+  const cw = Math.max(2, Math.min(z > 1 ? 22 : 14, (W / Math.max(1, nC)) * 0.6));
   const h = hover !== null ? pts[Math.min(hover, pts.length - 1)] : null;
   const hx = h ? X(h[0]) : 0, hy = h ? Y(h[1]) : 0;
   const hp = h && base ? ((h[1] - base) / base) * 100 : 0;
@@ -1185,6 +1240,7 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
     setHover(best);
   };
   const pctOf = (x: number) => `${(x / W) * 100}%`, topOf = (y: number) => `${(y / H) * 100}%`;
+  const vis = (x: number) => x >= 0 && x <= W;
   return (
     <figure className={`chart ${started ? tone : last >= pts[0][1] ? "ahead" : "behind"}`} aria-label={`${t?.symbol || "Price"} ${started ? "since the bet started" : "over the last 24 hours"}: ${sign(pct)}${Math.abs(pct).toFixed(2)}%. ${label}.`}>
       <div className="chart-head">
@@ -1192,6 +1248,11 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
         <span className={`chart-label ${verdict}`} aria-hidden="true">{label}</span>
         <span className="chart-tools">
           {started && !settled && (tNow < b.endTs ? <span className="pill pill-warn live-dot">Live</span> : <span className="pill pill-none">Paying the winner</span>)}
+          <span className="seg zoomseg" role="group" aria-label="Zoom">
+            <button type="button" onClick={() => zoomRef.current(1 / 2, 1)} disabled={z <= 1} aria-label="Zoom out">−</button>
+            <button type="button" onClick={() => zoomRef.current(2, 1)} disabled={z >= maxZoom} aria-label="Zoom in">+</button>
+          </span>
+          {z > 1 && <button type="button" className="btn btn-quiet btn-sm zreset" onClick={resetZoom}>Reset</button>}
           <span className="seg" role="group" aria-label="Chart type">
             <button type="button" aria-pressed={mode === "line"} onClick={() => pick("line")}>Line</button>
             <button type="button" aria-pressed={mode === "candles"} onClick={() => pick("candles")} disabled={candles.length < 2} title={candles.length < 2 ? "Not enough trades yet" : undefined}>Candles</button>
@@ -1200,9 +1261,30 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
       </div>
       <div
         className="chart-plot" ref={plotRef} tabIndex={0} role="img"
-        aria-label={`Price chart. ${h ? `${fmtUsd(h[1])} at ${clock(h[0])}, ${sign(hp)}${Math.abs(hp).toFixed(2)}% from the start.` : "Drag across it, or use the arrow keys, to read prices."}`}
-        onPointerMove={(e) => scrubTo(e.clientX)} onPointerDown={(e) => scrubTo(e.clientX)} onPointerLeave={() => setHover(null)}
-        onKeyDown={(e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setHover((i) => Math.max(0, Math.min(pts.length - 1, (i ?? pts.length - 1) + (e.key === "ArrowLeft" ? -1 : 1)))); } if (e.key === "Escape") setHover(null); }}
+        aria-label={`Price chart. ${h ? `${fmtUsd(h[1])} at ${clock(h[0])}, ${sign(hp)}${Math.abs(hp).toFixed(2)}% from the start.` : "Drag across it, or use the arrow keys, to read prices. Pinch, or press plus and minus, to zoom."}`}
+        onPointerDown={(e) => {
+          const pp = pinch.current || { pts: new Map<number, number>(), d0: 0, m0: 0 };
+          pp.pts.set(e.pointerId, e.clientX); pinch.current = pp;
+          if (pp.pts.size === 2) { const [a, c] = [...pp.pts.values()]; pp.d0 = Math.abs(a - c) || 1; pp.m0 = (a + c) / 2; setHover(null); } else scrubTo(e.clientX);
+        }}
+        onPointerMove={(e) => {
+          const pp = pinch.current;
+          if (pp && pp.pts.has(e.pointerId) && pp.pts.size === 2) {
+            // Two fingers: spread to zoom in, pinch to zoom out, move together to pan.
+            pp.pts.set(e.pointerId, e.clientX);
+            const [a, c] = [...pp.pts.values()], d = Math.abs(a - c) || 1, mid = (a + c) / 2;
+            const r = plotRef.current!.getBoundingClientRect();
+            if (Math.abs(d / pp.d0 - 1) > 0.04) { zoomRef.current(d / pp.d0, (mid - r.left) / r.width); pp.d0 = d; }
+            else if (Math.abs(mid - pp.m0) > 2) panRef.current(-(mid - pp.m0) / r.width);
+            pp.m0 = mid;
+            return;
+          }
+          scrubTo(e.clientX);
+        }}
+        onPointerUp={(e) => { pinch.current?.pts.delete(e.pointerId); }}
+        onPointerCancel={(e) => { pinch.current?.pts.delete(e.pointerId); }}
+        onPointerLeave={(e) => { pinch.current?.pts.delete(e.pointerId); setHover(null); }}
+        onKeyDown={(e) => { if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomRef.current(2, 1); } if (e.key === "-") { e.preventDefault(); zoomRef.current(1 / 2, 1); } if (e.key === "0") resetZoom(); if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); panRef.current(e.key === "ArrowLeft" ? -0.25 : 0.25); return; } if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setHover((i) => Math.max(0, Math.min(pts.length - 1, (i ?? pts.length - 1) + (e.key === "ArrowLeft" ? -1 : 1)))); } if (e.key === "Escape") setHover(null); }}
         onBlur={() => setHover(null)}
       >
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
@@ -1225,14 +1307,14 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
               })}
           {h && <line x1={hx} x2={hx} y1="0" y2={H} className="chart-cross" vectorEffect="non-scaling-stroke" />}
         </svg>
-        {started && (() => {
+        {started && vis(startX) && (() => {
           // Early in a bet the live price tag sits right after the start line, so put the start tag on
           // the other side of the line (over the faded run-up) to keep both readable.
           const before = startX > W * 0.2 && ex - startX < W * 0.35;
           return <span className="chart-tag chart-start num" style={{ top: topOf(yb), left: before ? `calc(${pctOf(startX)} - 4px)` : `calc(${pctOf(startX)} + 4px)`, transform: before ? "translate(-100%, -50%)" : undefined }} aria-hidden="true">Start {fmtUsd(base)}</span>;
         })()}
-        {!h && mode === "line" && <span className={`chart-dot${started && !settled && tNow < b.endTs ? " pulse" : ""}`} style={{ left: pctOf(ex), top: topOf(ey) }} aria-hidden="true" />}
-        {!h && <span className={`chart-tag chart-now num${ex > W * 0.7 ? " flip" : ""}`} style={{ top: topOf(ey), left: pctOf(ex) }} aria-hidden="true">{fmtUsd(last)}</span>}
+        {!h && mode === "line" && vis(ex) && <span className={`chart-dot${started && !settled && tNow < b.endTs ? " pulse" : ""}`} style={{ left: pctOf(ex), top: topOf(ey) }} aria-hidden="true" />}
+        {!h && vis(ex) && <span className={`chart-tag chart-now num${ex > W * 0.7 ? " flip" : ""}`} style={{ top: topOf(ey), left: pctOf(ex) }} aria-hidden="true">{fmtUsd(last)}</span>}
         {h && <span className="chart-dot" style={{ left: pctOf(hx), top: topOf(hy) }} aria-hidden="true" />}
         {h && (
           <span className={`chart-tip num${hx > W * 0.6 ? " left" : ""}`} style={{ left: pctOf(hx) }} aria-hidden="true">
@@ -1241,10 +1323,10 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
         )}
       </div>
       <div className="chart-axis sub num" aria-hidden="true">
-        <span style={{ left: 0 }}>{started ? clock(x0) : "24 h ago"}</span>
-        {started && <span className="mid start-tick" style={{ left: pctOf(startX) }}>start</span>}
+        <span style={{ left: 0 }}>{z > 1 ? clock(vx0) : started ? clock(x0) : "24 h ago"}</span>
+        {started && vis(startX) && startX > W * 0.1 && startX < W * 0.85 && <span className="mid start-tick" style={{ left: pctOf(startX) }}>start</span>}
         {ticks.map((tk) => <span key={tk} className="mid" style={{ left: pctOf(X(tk)) }}>{clock(tk).replace(/^.*?, /, "")}</span>)}
-        <span style={{ right: 0 }}>{started ? (settled ? clock(x1) : `ends ${clock(x1)}`) : "now"}</span>
+        <span style={{ right: 0 }}>{z > 1 && vx1 < x1 - 1 ? clock(vx1) : started ? (settled ? clock(x1) : `ends ${clock(x1)}`) : "now"}</span>
       </div>
       <CgCredit className="near chart-credit" />
     </figure>
@@ -1258,6 +1340,7 @@ function BetPage({ address, wallet, toast }: { address: string; wallet: Wallet; 
   const [busy, setBusy] = useState("");
   const [proof, setProof] = useState<string | null>(null);
   const t = useToken(b?.coinId);
+  useRecordRecent(t);
   const load = useCallback(async () => {
     try { setB(await getBet(address)); } catch { setB((c) => (c === undefined ? null : c)); }
   }, [address]);
@@ -1360,7 +1443,7 @@ function BetPage({ address, wallet, toast }: { address: string; wallet: Wallet; 
       <aside className="stack sticky" aria-label="This bet">
         {b.status === STATUS.OPEN && !expired && !iAmCreator && (
           <section className="card stack">
-            <div className="row head-i"><h2 className="t2">Take {sideName(takeSide)}</h2><InfoTip id="take-terms" label="how this bet pays">If you're right, you get both stakes, less a 3% fee. The clock starts the moment you take it and runs {mins(b.duration)}. Same price at the end: both stakes are refunded.</InfoTip></div>
+            <div className="row head-i"><h2 className="t2">Take {sideName(takeSide)}</h2><span className={`sub num ${b.expiresTs - now() < 3600 ? "warn-t" : ""}`} style={{ marginLeft: "auto" }}>{expiresIn(b.expiresTs)}</span><InfoTip id="take-terms" label="how this bet pays">If you're right, you get both stakes, less a 3% fee. The clock starts the moment you take it and runs {mins(b.duration)}. Same price at the end: both stakes are refunded.</InfoTip></div>
             <div className="summary callout">
               <div className="row between"><span className="ink-2">Your stake</span><strong className="num">{sol(b.stake)} SOL</strong></div>
               <div className="row between"><span className="ink-2">If you're right you get</span><strong className="win num">{sol(winnings(b))} SOL</strong></div>
@@ -1375,9 +1458,9 @@ function BetPage({ address, wallet, toast }: { address: string; wallet: Wallet; 
         {b.status === STATUS.OPEN && iAmCreator && (
           <section className="card stack-8">
             <h2 className="hl">{expired ? "Nobody took it" : "Waiting for someone to take it"}</h2>
-            <p className="sub">{expired ? "This bet has expired. Cancel it to get your stake back." : "Share the link so a friend can take the other side. You can cancel any time before that."}</p>
+            <p className="sub">{expired ? "This bet has expired. Your stake is on its way back to your wallet automatically, usually within a couple of minutes. You can also take it back now." : `Share the link so a friend can take the other side. ${expiresIn(b.expiresTs)} (${clock(b.expiresTs)}); if nobody takes it, your stake comes back by itself. You can cancel any time before that.`}</p>
             {!expired && <button className="btn btn-primary" onClick={share}>Share the bet</button>}
-            <button className="btn btn-secondary" onClick={cancel} aria-busy={busy === "cancel"} disabled={!!busy}>{busy === "cancel" ? <><span className="spinner" aria-hidden="true" />Cancelling</> : `Cancel and get ${sol(b.stake)} SOL back`}</button>
+            <button className="btn btn-secondary" onClick={cancel} aria-busy={busy === "cancel"} disabled={!!busy}>{busy === "cancel" ? <><span className="spinner" aria-hidden="true" />Cancelling</> : expired ? `Get ${sol(b.stake)} SOL back now` : `Cancel and get ${sol(b.stake)} SOL back`}</button>
           </section>
         )}
         {b.status === STATUS.OPEN && expired && !iAmCreator && <section className="card sub">This bet expired before anyone took it.</section>}
@@ -1400,7 +1483,7 @@ function BetPage({ address, wallet, toast }: { address: string; wallet: Wallet; 
             )}
           </section>
         )}
-        {b.status === STATUS.CANCELLED && <section className="card sub">The poster cancelled this bet and got their stake back.</section>}
+        {b.status === STATUS.CANCELLED && <section className="card sub">{b.expiresTs <= now() ? "Nobody took this bet before it expired, so the stake went back to the poster." : "The poster cancelled this bet and got their stake back."}</section>}
         {b.status === STATUS.SETTLED && !DEMO && (
           <a className="btn btn-secondary" href={proof ? EXPLORER("tx", proof) : EXPLORER("address", address)} target="_blank" rel="noopener noreferrer">
             View the payout on Solana Explorer<span className="sr-only"> (opens in a new tab)</span>
@@ -1491,4 +1574,440 @@ function DemoBar({ phone }: { phone?: boolean }) {
       <button className="btn btn-sm btn-secondary" onClick={() => jump(86400)}>Skip 1 day</button>
     </div>
   );
+}
+
+// ================================================================ tokens: favourites, recents, lists
+type Saved = { coinId: string; name: string; symbol: string; image?: string };
+const FAV = "pools.fav", REC = "pools.recent";
+const slim = (t: Token): Saved => ({ coinId: t.coinId, name: t.name, symbol: t.symbol, image: t.image });
+function readList(k: string): Saved[] { try { const v = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }
+function writeList(k: string, v: Saved[]) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked */ } window.dispatchEvent(new Event("pools:lists")); }
+function useList(k: string) {
+  const [v, setV] = useState<Saved[]>(() => readList(k));
+  useEffect(() => {
+    const f = () => setV(readList(k));
+    addEventListener("pools:lists", f); addEventListener("storage", f);
+    return () => { removeEventListener("pools:lists", f); removeEventListener("storage", f); };
+  }, [k]);
+  return v;
+}
+const toggleFav = (t: Token | Saved) => { const l = readList(FAV); const i = l.findIndex((x) => x.coinId === t.coinId); if (i >= 0) l.splice(i, 1); else l.unshift(slim(t as Token)); writeList(FAV, l.slice(0, 50)); };
+/** Tokens you opened to bet on, newest first: they show under "Recents". */
+function useRecordRecent(t?: Token) {
+  useEffect(() => { if (!t?.symbol) return; writeList(REC, [slim(t), ...readList(REC).filter((x) => x.coinId !== t.coinId)].slice(0, 10)); }, [t?.coinId, t?.symbol]); // eslint-disable-line
+}
+const fmtCount = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}k` : String(Math.round(n)));
+
+function Star({ on }: { on: boolean }) {
+  return <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>;
+}
+
+/** One token, like a wallet's asset list: icon, name and ticker, price and 24 h move, and a star. */
+function TokenLine({ t, meta }: { t: Token; meta?: "trades" | "volume" }) {
+  const favs = useList(FAV);
+  const fav = favs.some((f) => f.coinId === t.coinId);
+  const ch = t.change24h !== undefined && isFinite(t.change24h) ? t.change24h : undefined;
+  const extra = meta === "trades" && t.trades24h ? ` · ${fmtCount(t.trades24h)} trades` : meta === "volume" && t.volume24h ? ` · ${fmtUsdShort(t.volume24h)} traded` : "";
+  return (
+    <div className="tline">
+      <a className="tline-main" href={`#/new/${encodeURIComponent(t.coinId)}`} aria-label={`Bet on ${t.name}, ${t.symbol}${t.price ? `, ${fmtUsd(t.price)}` : ""}${ch !== undefined ? `, ${ch >= 0 ? "up" : "down"} ${Math.abs(ch).toFixed(2)}% in 24 hours` : ""}${extra ? `,${extra.replace(" ·", "")} in 24 hours` : ""}${isVerified(t) ? ", verified" : ""}${isLookalike(t) ? `, warning: not the real ${t.symbol}` : ""}${isThin(t) ? ", low liquidity" : ""}`}>
+        <TokenIcon t={t} />
+        <span className="grow min0" aria-hidden="true">
+          <span className="hl block"><TokenName t={t} text={t.name} /></span>
+          <span className="sub clip block num">{t.symbol}{extra}</span>
+        </span>
+        <span className="tline-end" aria-hidden="true">
+          <span className="num hl">{t.price ? fmtUsd(t.price) : "–"}</span>
+          {ch !== undefined && <span className={`num callout ${ch >= 0 ? "up-t" : "down-t"}`}>{ch >= 0 ? "↑" : "↓"} {Math.abs(ch).toFixed(2)}%</span>}
+        </span>
+      </a>
+      <button type="button" className={`star${fav ? " on" : ""}`} aria-pressed={fav} aria-label={`Favourite ${t.symbol || t.name}`} onClick={() => toggleFav(t)}><Star on={fav} /></button>
+    </div>
+  );
+}
+/** A saved token (favourite): shows what we saved at once, then fills in today's price. */
+function SavedLine({ s }: { s: Saved }) {
+  const t = useToken(s.coinId);
+  return <TokenLine t={t ? { ...s, ...t } : (s as Token)} />;
+}
+function LineSkeleton({ n = 5 }: { n?: number }) {
+  return <div className="tlist" role="status" aria-label="Loading tokens">{Array.from({ length: n }, (_, i) => <div key={i} className="tline"><span className="sk" style={{ height: 40, flex: 1, margin: "10px 12px" }} /></div>)}</div>;
+}
+
+/** Small row of tokens you looked at recently: one tap back to the bet form. */
+function Recents({ title = "Recents" }: { title?: string }) {
+  const rec = useList(REC);
+  if (!rec.length) return null;
+  return (
+    <section className="stack-8" aria-labelledby="recents">
+      <div className="row between"><h2 id="recents" className="t2">{title}</h2><button type="button" className="btn btn-quiet btn-sm" onClick={() => writeList(REC, [])}>Clear</button></div>
+      <div className="chips chips-scroll recents">
+        {rec.map((s) => <a key={s.coinId} className="chip rchip" href={`#/new/${encodeURIComponent(s.coinId)}`} aria-label={`Bet on ${s.name}, ${s.symbol}`}><TokenIcon t={s as Token} size="sm" /><span aria-hidden="true">{s.symbol}</span></a>)}
+      </div>
+    </section>
+  );
+}
+
+/** Search for any Solana token. Results are token lines; tapping one opens the bet form. */
+function TokenSearch({ autoFocus, onActive }: { autoFocus?: boolean; onActive?: (on: boolean) => void }) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<Token[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const on = q.trim().length >= 2;
+    onActive?.(on);
+    if (!on) { setResults(null); setFailed(false); return; }
+    setBusy(true);
+    const id = setTimeout(() => search(q).then((r) => { setResults(r); setFailed(false); }).catch(() => { setResults(null); setFailed(true); }).finally(() => setBusy(false)), 350);
+    return () => clearTimeout(id);
+  }, [q, n]); // eslint-disable-line
+  return (
+    <div className="stack-8">
+      <label className="search">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+        <span className="sr-only">Search any Solana token</span>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: SOL, BONK, a coin that launched today" autoComplete="off" autoFocus={autoFocus} />
+        {busy && <span className="spinner" role="status" aria-label="Searching" />}
+      </label>
+      <div aria-live="polite" className="stack-8">
+        {failed && <div className="notice notice-err" role="alert">Couldn't search right now. <button type="button" className="btn btn-sm btn-secondary" onClick={() => setN((x) => x + 1)}>Try again</button></div>}
+        {results && results.length === 0 && <p className="sub">Nothing found on Solana. Try the token's symbol or paste its address.</p>}
+        {results && results.length > 0 && <div className="tlist card-flat">{results.map((t) => <TokenLine key={t.coinId} t={t} />)}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** A short list (trending or most traded) with a "See all" link to the full Tokens page. */
+function useTokens(load: () => Promise<Token[]>, key: string) {
+  const [v, setV] = useState<Token[] | null>(null);
+  const [err, setErr] = useState(false);
+  const run = useCallback(() => { setErr(false); load().then(setV).catch(() => setErr(true)); }, [key]); // eslint-disable-line
+  useEffect(() => { run(); }, [run]);
+  return { v, err, retry: run };
+}
+function TokenSection({ id, title, info, list, href, meta, n = 5 }: { id: string; title: string; info: string; list: ReturnType<typeof useTokens>; href: string; meta?: "trades" | "volume"; n?: number }) {
+  return (
+    <section className="stack-8" aria-labelledby={id}>
+      <div className="row between">
+        <div className="row head-i"><h2 id={id} className="t2">{title}</h2><InfoTip id={id} label={title}>{info}</InfoTip></div>
+        <a className="see-all callout" href={href}>See all<span className="sr-only"> {title.toLowerCase()}</span></a>
+      </div>
+      {list.err && !list.v && <div className="notice notice-err" role="alert">Couldn't load tokens from CoinGecko. <button type="button" className="btn btn-sm btn-secondary" onClick={list.retry}>Try again</button></div>}
+      {!list.v && !list.err && <LineSkeleton n={n} />}
+      {list.v && (list.v.length ? <div className="tlist card-flat">{list.v.slice(0, n).map((t) => <TokenLine key={t.coinId} t={t} meta={meta} />)}</div> : <div className="card sub">Nothing here right now.</div>)}
+      {list.v && list.v.length > 0 && <CgCredit className="near" />}
+    </section>
+  );
+}
+
+type TokTab = "all" | "trending" | "traded" | "fav";
+const TOK_TABS: [TokTab, string][] = [["all", "All"], ["trending", "Trending"], ["traded", "Most traded"], ["fav", "Favourites"]];
+/** The Tokens page (and Post): search any token, or browse all, trending, most traded and favourites. */
+function TokensPage({ tab: tab0, post }: { tab?: TokTab; post?: boolean }) {
+  const [tab, setTab] = useState<TokTab>(tab0 || (post && readList(FAV).length ? "fav" : "all"));
+  useEffect(() => { if (tab0) setTab(tab0); }, [tab0]);
+  const [searching, setSearching] = useState(false);
+  const favs = useList(FAV);
+  const trending = useTokens(trendingSolana, "trending");
+  const traded = useTokens(() => topSolana("trades", 1), "traded");
+  // All tokens: Solana's busiest pools by dollar volume, 20 a page.
+  const [all, setAll] = useState<Token[] | null>(null);
+  const [page, setPage] = useState(1);
+  const [more, setMore] = useState(true);
+  const [allBusy, setAllBusy] = useState(false);
+  const [allErr, setAllErr] = useState(false);
+  const loadAll = useCallback((p: number) => {
+    setAllBusy(true); setAllErr(false);
+    topSolana("volume", p).then((r) => {
+      setAll((cur) => { const seen = new Set((p === 1 ? [] : cur || []).map((x) => x.coinId)); return [...(p === 1 ? [] : cur || []), ...r.filter((x) => !seen.has(x.coinId))]; });
+      setPage(p); setMore(r.length > 0 && p < 10);
+    }).catch(() => setAllErr(true)).finally(() => setAllBusy(false));
+  }, []);
+  useEffect(() => { if (tab === "all" && !all && !allBusy) loadAll(1); }, [tab]); // eslint-disable-line
+
+  const body = (() => {
+    if (tab === "fav") return favs.length
+      ? <FavList favs={favs} />
+      : <div className="card stack-8"><p className="hl">No favourites yet</p><p className="sub">Tap the star next to any token to keep it here, one tap from a bet.</p><button type="button" className="btn btn-secondary btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => setTab("trending")}>See trending tokens</button></div>;
+    const l = tab === "trending" ? trending : tab === "traded" ? traded : null;
+    if (l) {
+      if (l.err && !l.v) return <div className="notice notice-err" role="alert">Couldn't load tokens from CoinGecko. <button type="button" className="btn btn-sm btn-secondary" onClick={l.retry}>Try again</button></div>;
+      if (!l.v) return <LineSkeleton n={8} />;
+      return <div className="tlist card-flat">{l.v.map((t) => <TokenLine key={t.coinId} t={t} meta={tab === "traded" ? "trades" : undefined} />)}</div>;
+    }
+    if (allErr && !all) return <div className="notice notice-err" role="alert">Couldn't load tokens from CoinGecko. <button type="button" className="btn btn-sm btn-secondary" onClick={() => loadAll(1)}>Try again</button></div>;
+    if (!all) return <LineSkeleton n={8} />;
+    return (
+      <>
+        <div className="tlist card-flat">{all.map((t) => <TokenLine key={t.coinId} t={t} meta="volume" />)}</div>
+        {allErr && <div className="notice notice-err" role="alert">Couldn't load more. <button type="button" className="btn btn-sm btn-secondary" onClick={() => loadAll(page + 1)}>Try again</button></div>}
+        {more && !allErr && <button type="button" className="btn btn-secondary" onClick={() => loadAll(page + 1)} aria-busy={allBusy} disabled={allBusy}>{allBusy ? <><span className="spinner" aria-hidden="true" />Loading more</> : "Load more tokens"}</button>}
+        {!more && <p className="sub">That's Solana's 200 busiest pools. Search for anything else.</p>}
+      </>
+    );
+  })();
+
+  return (
+    <div className="stack tokens-page">
+      <div className="stack-8">
+        <h1 className="t1">{post ? "Post a bet" : "Tokens"}</h1>
+        <p className="sub">{post ? "Pick a token. Then call it up or down, set a stake and a length." : "Every Solana token CoinGecko tracks. Tap one to bet on it, or star it for later."}</p>
+      </div>
+      <TokenSearch autoFocus={post && !useIsPhoneStatic()} onActive={setSearching} />
+      {!searching && (
+        <>
+          {post && <Recents title="Recent" />}
+          <div className="chips chips-scroll" role="group" aria-label="Token lists">
+            {TOK_TABS.map(([k, label]) => <button key={k} type="button" className="chip" aria-pressed={tab === k} onClick={() => setTab(k)}>{label}{k === "fav" && favs.length ? <span className="count num">{favs.length}</span> : null}</button>)}
+          </div>
+          {tab === "all" && <p className="sub">Ranked by dollars traded in the last 24 hours.</p>}
+          {tab === "traded" && <p className="sub">Ranked by the number of trades in the last 24 hours.</p>}
+          {body}
+          {tab !== "fav" && <CgCredit className="near" />}
+        </>
+      )}
+    </div>
+  );
+}
+const useIsPhoneStatic = () => typeof matchMedia !== "undefined" && matchMedia("(max-width: 640px)").matches;
+
+// ================================================================ settings
+function SettingsPage({ wallet }: { wallet: Wallet }) {
+  const [bets, setBets] = useState<Bet[]>([]);
+  useEffect(() => { getBets().then(setBets).catch(() => {}); }, []);
+  const me = wallet.pk?.toBase58();
+  const mine = me ? bets.filter((b) => b.creator.toBase58() === me || b.taker.toBase58() === me) : [];
+  return (
+    <div className="stack settings">
+      <h1 className="t1">Settings</h1>
+      <WalletTab wallet={wallet} mine={mine} />
+      <a className="card setrow-card" href="#/activity"><span className="grow"><span className="hl block">Your activity</span><span className="sub block">Every bet you posted and took, results, payouts and refunds</span></span><Chev /></a>
+      <ExpirySetting />
+      <section className="card stack-8" aria-labelledby="st-n">
+        <h2 id="st-n" className="hl">Notifications</h2>
+        <div className="row between wrap-row"><span className="callout ink-2">Tell me when my bet is taken, ends and pays out</span><AlertsButton /></div>
+        <p className="sub">Alerts show in this browser while Pools is open in a tab.</p>
+      </section>
+      <section className="card stack-8" aria-labelledby="st-h">
+        <h2 id="st-h" className="hl">Help</h2>
+        <button type="button" className="setrow" onClick={() => { go("/"); setTimeout(() => window.dispatchEvent(new Event("pools:tour")), 350); }}>
+          <span className="grow"><span className="callout block" style={{ fontWeight: 600 }}>Replay the walkthrough</span><span className="sub block">Five quick steps: how to take, post and follow a bet</span></span><Chev />
+        </button>
+        <details className="setrow-d">
+          <summary className="setrow"><span className="grow"><span className="callout block" style={{ fontWeight: 600 }}>Put your wallet on Solana Devnet</span><span className="sub block">Pools runs on the test network</span></span><Chev /></summary>
+          <p className="callout ink-2" style={{ margin: "4px 0 8px" }}>{DEVNET_STEPS} Solflare and Backpack have the same switch in their settings.</p>
+        </details>
+        <a className="setrow" href="#/help"><span className="grow"><span className="callout block" style={{ fontWeight: 600 }}>Help, rules and how results are decided</span></span><Chev /></a>
+      </section>
+      <HowItWorks phone />
+      <section className="card stack-8" aria-labelledby="st-a">
+        <h2 id="st-a" className="hl">About</h2>
+        <p className="sub">Stakes wait in a Solana program on devnet{PROGRAM_ID ? <>: <a className="mono" href={EXPLORER("address", PROGRAM_ID.toBase58())} target="_blank" rel="noopener noreferrer">{short(PROGRAM_ID.toBase58())}<span className="sr-only"> (opens in a new tab)</span></a></> : null}. Prices and charts come from CoinGecko's onchain data.</p>
+        <CgCredit />
+      </section>
+    </div>
+  );
+}
+function Chev() {
+  return <svg className="chev" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6" /></svg>;
+}
+
+// ================================================================ walkthrough
+const TOUR: { target?: string; title: string; text: string }[] = [
+  { title: "Welcome to Boardman Pools", text: "Bet one on one on whether a Solana token goes up or down. CoinGecko's price decides, and the winner is paid automatically." },
+  { target: "wallet", title: "Connect your wallet", text: "Tap here to connect Phantom, Solflare or Backpack, set to Solana Devnet. Test SOL is free; it has no value." },
+  { target: "open", title: "Take a bet", text: "These are open bets. Tap one, then take the other side for the same stake. The clock starts right away." },
+  { target: "post", title: "Or post your own", text: "Tap here, pick any token, call it up or down, and choose 15 minutes, 1 hour or 1 day." },
+  { target: "mine", title: "Follow your bets", text: "Your bets live here, with who's ahead. When time's up, the winner gets both stakes, less 3%. Replay this tour any time in Settings." },
+];
+const TOUR_KEY = "pools.tour";
+/** First-visit walkthrough: a spotlight on each part of the app, with Next, Back and Skip. */
+function Tour() {
+  const [step, setStep] = useState<number | null>(null);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const start = () => setStep(0);
+    addEventListener("pools:tour", start);
+    let seen = true; try { seen = localStorage.getItem(TOUR_KEY) === "done"; } catch { /* storage blocked */ }
+    const id = !seen && (location.hash.slice(1) || "/") === "/" ? setTimeout(start, 900) : undefined;
+    return () => { removeEventListener("pools:tour", start); if (id) clearTimeout(id); };
+  }, []);
+  const s = step === null ? null : TOUR[step];
+  const find = () => {
+    if (!s?.target) return null;
+    // The first visible element marked for this step (the phone nav and the desktop header both have one).
+    const el = ([...document.querySelectorAll(`[data-tour="${s.target}"]`)] as HTMLElement[]).find((x) => x.getClientRects().length > 0 && getComputedStyle(x).visibility !== "hidden") || null;
+    // A long section (the open bets list): point at its first item instead, so the spotlight fits.
+    if (el && el.getBoundingClientRect().height > innerHeight * 0.45) return (el.querySelector('a[href^="#/b/"], .card, .tile') as HTMLElement | null) || el;
+    return el;
+  };
+  useEffect(() => {
+    if (step === null) return;
+    const el = find();
+    if (el) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    const measure = () => setRect(find()?.getBoundingClientRect() || null);
+    measure(); const id = setTimeout(measure, 420);
+    addEventListener("resize", measure); addEventListener("scroll", measure, true);
+    cardRef.current?.focus();
+    return () => { clearTimeout(id); removeEventListener("resize", measure); removeEventListener("scroll", measure, true); };
+  }, [step]); // eslint-disable-line
+  if (step === null || !s) return null;
+  const end = () => { setStep(null); try { localStorage.setItem(TOUR_KEY, "done"); } catch { /* storage blocked */ } };
+  const last = step === TOUR.length - 1;
+  const pad = 6;
+  const hole = rect ? { left: rect.left - pad, top: rect.top - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 } : null;
+  // Card goes below the spotlight, or above it when the spotlight is in the lower half.
+  const vw = innerWidth, vh = innerHeight, cw = Math.min(340, vw - 32);
+  let cardStyle: React.CSSProperties = { width: cw, left: (vw - cw) / 2, top: Math.max(16, vh / 2 - 120) };
+  if (hole) {
+    // Never let the card leave the screen: if neither side of the spotlight has room, overlap it at the bottom.
+    const roomBelow = vh - (hole.top + hole.height) - 12, roomAbove = hole.top - 12;
+    const left0 = Math.min(Math.max(16, hole.left + hole.width / 2 - cw / 2), vw - cw - 16);
+    if (roomBelow < 230 && roomAbove < 230) { cardStyle = { width: cw, left: left0, bottom: 16 }; }
+    else cardStyle = roomBelow >= 230 ? { width: cw, left: left0, top: hole.top + hole.height + 12 } : { width: cw, left: left0, bottom: vh - hole.top + 12 };
+  }
+  return (
+    <div className="tour" role="presentation">
+      {hole ? <div className="tour-hole" style={hole} aria-hidden="true" /> : <div className="tour-dim" aria-hidden="true" />}
+      <div className="tour-card card stack-8" ref={cardRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="tour-t" aria-describedby="tour-d" style={cardStyle}
+        onKeyDown={(e) => {
+          if (e.key === "Tab") { // keep focus inside the walkthrough card
+            const f = [...(cardRef.current?.querySelectorAll("button") || [])] as HTMLElement[];
+            if (f.length) { const i = f.indexOf(document.activeElement as HTMLElement); const n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i + 1) % f.length; e.preventDefault(); f[n].focus(); }
+          }
+          if (e.key === "Escape") end(); if (e.key === "ArrowRight" && !last) setStep(step + 1); if (e.key === "ArrowLeft" && step > 0) setStep(step - 1); }}>
+        <p className="caption ink-2" style={{ margin: 0 }}>Step {step + 1} of {TOUR.length}</p>
+        <h2 id="tour-t" className="hl" style={{ margin: 0 }}>{s.title}</h2>
+        <p id="tour-d" className="callout ink-2" style={{ margin: 0 }}>{s.text}</p>
+        <div className="tour-dots" aria-hidden="true">{TOUR.map((_, i) => <span key={i} className={i === step ? "on" : ""} />)}</div>
+        <div className="row between">
+          <button type="button" className="btn btn-quiet btn-sm" onClick={end}>{last ? "Close" : "Skip"}</button>
+          <span className="row" style={{ gap: 8 }}>
+            {step > 0 && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setStep(step - 1)}>Back</button>}
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => (last ? end() : setStep(step + 1))}>{last ? "Got it" : "Next"}</button>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FavButton({ t }: { t: Token }) {
+  const fav = useList(FAV).some((f) => f.coinId === t.coinId);
+  return <button type="button" className={`star${fav ? " on" : ""}`} aria-pressed={fav} aria-label={`Favourite ${t.symbol || t.name}`} onClick={() => toggleFav(t)}><Star on={fav} /></button>;
+}
+
+// ================================================================ expiry
+const OPEN_FOR_KEY = "pools.openFor";
+const openForLabel = (s: number) => (s >= 86400 ? (s === 86400 ? "24 hours" : `${s / 86400} days`) : s === 3600 ? "1 hour" : `${s / 3600} hours`);
+function defaultOpenFor(): number { try { const v = Number(localStorage.getItem(OPEN_FOR_KEY)); return OPEN_FORS.includes(v) ? v : DEFAULT_OPEN_FOR; } catch { return DEFAULT_OPEN_FOR; } }
+/** "Expires in 3 h" for an open bet. */
+const expiresIn = (ts: number) => { const s = ts - now(); if (s <= 0) return "Expired"; const m = Math.ceil(s / 60); return m < 60 ? `Expires in ${m} min` : m < 48 * 60 ? `Expires in ${Math.round(m / 60)} h` : `Expires in ${Math.round(m / 1440)} days`; };
+function ExpirySetting() {
+  const [v, setV] = useState(defaultOpenFor);
+  const pick = (s: number) => { setV(s); try { localStorage.setItem(OPEN_FOR_KEY, String(s)); } catch { /* storage blocked */ } };
+  return (
+    <section className="card stack-8" aria-labelledby="st-e">
+      <h2 id="st-e" className="hl">Bet expiry</h2>
+      <p className="sub" style={{ margin: 0 }}>How long your new bets stay open for someone to take. If nobody does, your stake comes back by itself. You can change it on each bet too.</p>
+      <div className="chips four" role="group" aria-label="Default expiry">{OPEN_FORS.map((s) => <button key={s} type="button" className="chip" aria-pressed={v === s} onClick={() => pick(s)}>{openForLabel(s)}{s === DEFAULT_OPEN_FOR ? <span className="sr-only"> (standard)</span> : null}</button>)}</div>
+    </section>
+  );
+}
+
+// ================================================================ activity log
+type LocalEvent = { ts: number; text: string };
+const ACT_KEY = (pk: string) => `pools.act.${pk}`;
+function logLocal(pk: string, text: string) {
+  try { const l: LocalEvent[] = JSON.parse(localStorage.getItem(ACT_KEY(pk)) || "[]"); l.unshift({ ts: now(), text }); localStorage.setItem(ACT_KEY(pk), JSON.stringify(l.slice(0, 50))); } catch { /* storage blocked */ }
+}
+type Ev = { ts: number; kind: "post" | "take" | "taken" | "won" | "lost" | "level" | "back" | "sol"; text: string; amount?: string; bet?: string; coinId?: string };
+function dayLabel(ts: number) {
+  const d = new Date(ts * 1000), t = new Date(now() * 1000), y = new Date((now() - 86400) * 1000);
+  if (d.toDateString() === t.toDateString()) return "Today";
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
+}
+/** Everything you did and everything that happened to your bets, newest first, grouped by day. */
+function Activity({ bets, me }: { bets: Bet[]; me: string }) {
+  const evs: Ev[] = [];
+  let net = 0;
+  for (const b of bets) {
+    const mineC = b.creator.toBase58() === me;
+    const my = mineC ? b.creatorSide : otherSide(b.creatorSide);
+    const st = `${sol(b.stake)} SOL`;
+    const len = mins(b.duration);
+    if (mineC) evs.push({ ts: b.createdTs, kind: "post", text: `You posted ${sideName(b.creatorSide)} for ${len}`, amount: `−${st}`, bet: b.address, coinId: b.coinId });
+    if (b.matchTs > 0) evs.push(mineC
+      ? { ts: b.matchTs, kind: "taken", text: `Someone took your bet. The ${len} clock started`, bet: b.address, coinId: b.coinId }
+      : { ts: b.matchTs, kind: "take", text: `You took ${sideName(my)} for ${len}`, amount: `−${st}`, bet: b.address, coinId: b.coinId });
+    if (b.status === STATUS.SETTLED) {
+      if (b.outcome === OUTCOME.VOID) evs.push({ ts: b.endTs, kind: "level", text: "Ended level: stake refunded", amount: `+${st}`, bet: b.address, coinId: b.coinId });
+      else if (b.outcome === my) { net += Number(winnings(b) - b.stake) / 1e9; evs.push({ ts: b.endTs, kind: "won", text: `You won: ${sideName(b.outcome)} it was`, amount: `+${sol(winnings(b))} SOL`, bet: b.address, coinId: b.coinId }); }
+      else { net -= Number(b.stake) / 1e9; evs.push({ ts: b.endTs, kind: "lost", text: `You lost: ${sideName(b.outcome)} it was`, bet: b.address, coinId: b.coinId }); }
+    }
+    if (b.status === STATUS.CANCELLED && mineC) {
+      const expired = b.expiresTs <= now();
+      evs.push({ ts: expired ? b.expiresTs : b.createdTs + 1, kind: "back", text: expired ? "Expired with no taker: stake back" : "You cancelled: stake back", amount: `+${st}`, bet: b.address, coinId: b.coinId });
+    }
+  }
+  let local: LocalEvent[] = [];
+  try { local = JSON.parse(localStorage.getItem(ACT_KEY(me)) || "[]"); } catch { /* storage blocked */ }
+  for (const l of local) evs.push({ ts: l.ts, kind: "sol", text: l.text });
+  evs.sort((a, b) => b.ts - a.ts);
+  if (!evs.length) return <div className="card stack-8"><p className="hl">Nothing here yet</p><p className="sub">Everything you do shows up here: bets you post and take, results, payouts, refunds and test SOL.</p><a className="btn btn-primary" style={{ alignSelf: "flex-start" }} href="#/post">Post a bet</a></div>;
+  const groups: [string, Ev[]][] = [];
+  for (const e of evs) { const d = dayLabel(e.ts); if (!groups.length || groups[groups.length - 1][0] !== d) groups.push([d, []]); groups[groups.length - 1][1].push(e); }
+  const settled = bets.filter((b) => b.status === STATUS.SETTLED && b.outcome !== OUTCOME.VOID).length;
+  return (
+    <div className="stack">
+      {settled > 0 && (
+        <div className="card row between">
+          <span><span className="sub block">Net result from {settled} finished {settled === 1 ? "bet" : "bets"}</span><span className={`t2 num ${net > 0 ? "up-t" : net < 0 ? "down-t" : ""}`}>{net > 0 ? "+" : net < 0 ? "−" : ""}{Math.abs(net).toLocaleString("en-US", { maximumFractionDigits: 3 })} SOL</span></span>
+          <span className="sub" style={{ textAlign: "right" }}>After the 3% fee<br />Test SOL only</span>
+        </div>
+      )}
+      {groups.map(([day, list]) => (
+        <section key={day} className="stack-8" aria-label={day}>
+          <h3 className="caption ink-2" style={{ margin: 0 }}>{day}</h3>
+          <ol className="tlist card-flat act-list">{list.map((e, i) => <ActRow key={i} e={e} />)}</ol>
+        </section>
+      ))}
+      <p className="sub">Bets come from the Solana program, so they show on any device. Test SOL claims are remembered on this device only.</p>
+    </div>
+  );
+}
+const ACT_ICON: Record<Ev["kind"], [string, string]> = {
+  post: ["+", "act-post"], take: ["↔", "act-post"], taken: ["⏱", "act-info"], won: ["✓", "act-won"], lost: ["✕", "act-lost"], level: ["=", "act-info"], back: ["↩", "act-info"], sol: ["◎", "act-info"],
+};
+function ActRow({ e }: { e: Ev }) {
+  const t = useToken(e.coinId);
+  const [ico, cls] = ACT_ICON[e.kind];
+  const inner = (
+    <>
+      <span className={`act-ico ${cls}`} aria-hidden="true">{ico}</span>
+      <span className="grow min0"><span className="callout block" style={{ fontWeight: 600 }}>{e.coinId ? <>{t?.symbol || "Token"} · </> : null}{e.text}</span><span className="sub num block">{new Date(e.ts * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</span></span>
+      {e.amount && <span className={`num callout ${e.amount.startsWith("+") ? "up-t" : "ink-2"}`} style={{ fontWeight: 600 }}>{e.amount}</span>}
+    </>
+  );
+  return <li className="tline">{e.bet ? <a className="tline-main act-row" href={`#/b/${e.bet}`}>{inner}</a> : <div className="tline-main act-row">{inner}</div>}</li>;
+}
+
+/** Favourites: one CoinGecko call prices the whole list (onchain simple token price). */
+function FavList({ favs }: { favs: Saved[] }) {
+  const [px, setPx] = useState<Record<string, { price?: number; change24h?: number }> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const key = favs.map((f) => f.coinId).join("|");
+  useEffect(() => {
+    let live = true;
+    pricesFor(favs.map((f) => mintOf(f.coinId))).then((r) => { if (live) { setPx(r); setFailed(false); } }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [key]); // eslint-disable-line
+  if (failed && !px) return <div className="tlist card-flat">{favs.map((s) => <SavedLine key={s.coinId} s={s} />)}</div>;
+  if (!px) return <LineSkeleton n={Math.min(6, favs.length)} />;
+  return <div className="tlist card-flat">{favs.map((s) => <TokenLine key={s.coinId} t={{ ...s, ...px[mintOf(s.coinId)] } as Token} />)}</div>;
 }

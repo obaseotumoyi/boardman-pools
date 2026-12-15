@@ -1,4 +1,4 @@
-import { DEMO, demoCg } from "./demo";
+import { DEMO, demoCg, demoNow } from "./demo";
 import { pickPool, poolsPath } from "../lib/price-pool.js";
 // CoinGecko data through our /api/cg proxy (the key stays on the server).
 export type Token = {
@@ -10,6 +10,8 @@ export type Token = {
   change24h?: number;
   pool?: string; // top pool for onchain tokens
   liquidity?: number; // USD held in the top pool (CoinGecko reserve_in_usd)
+  trades24h?: number; // buys + sells in that pool over 24 hours
+  volume24h?: number; // USD traded in that pool over 24 hours
 };
 
 /** Below this much money in its top pool, a token's price is easy to push around. */
@@ -46,29 +48,48 @@ async function get(p: string, ttl = 30_000): Promise<any> {
 export const onchainId = (network: string, address: string) => `onchain:${network}:${address}`;
 export const isOnchain = (id: string) => id.startsWith("onchain:");
 
-export async function trendingSolana(): Promise<Token[]> {
-  const j = await get("onchain/networks/solana/trending_pools?include=base_token&duration=24h", 60_000);
+/** Base tokens of a CoinGecko onchain pools list, one row per token. Stablecoins and wrapped
+ *  dollars are left out: there's nothing to call up or down. */
+const STABLE = /^(USDC|USDT|USDS|USDE|PYUSD|USDG|USD1|USDH|UXD|FDUSD|DAI|EURC|USDY|SUSD|USDSTAR|USD\*)$/i;
+function poolsToTokens(j: any): Token[] {
   const toks = new Map<string, any>();
   for (const inc of j.included || []) toks.set(inc.id, inc.attributes);
   const out: Token[] = [];
   const seen = new Set<string>();
   for (const p of j.data || []) {
-    const baseId = p.relationships?.base_token?.data?.id;
-    const t = toks.get(baseId);
-    if (!t || seen.has(t.address)) continue;
+    const t = toks.get(p.relationships?.base_token?.data?.id);
+    if (!t || seen.has(t.address) || STABLE.test(t.symbol || "")) continue;
     seen.add(t.address);
+    const a = p.attributes || {};
+    const tx = a.transactions?.h24;
     out.push({
       coinId: onchainId("solana", t.address),
       name: t.name,
       symbol: (t.symbol || "").toUpperCase(),
       image: t.image_url && t.image_url !== "missing.png" ? t.image_url : undefined,
-      price: Number(p.attributes?.base_token_price_usd),
-      change24h: Number(p.attributes?.price_change_percentage?.h24),
-      pool: p.attributes?.address,
-      liquidity: p.attributes?.reserve_in_usd !== undefined ? Number(p.attributes.reserve_in_usd) : undefined,
+      price: Number(a.base_token_price_usd),
+      change24h: a.price_change_percentage?.h24 !== undefined ? Number(a.price_change_percentage.h24) : undefined,
+      pool: a.address,
+      liquidity: a.reserve_in_usd !== undefined ? Number(a.reserve_in_usd) : undefined,
+      trades24h: tx ? Number(tx.buys || 0) + Number(tx.sells || 0) : undefined,
+      volume24h: a.volume_usd?.h24 !== undefined ? Number(a.volume_usd.h24) : undefined,
     });
   }
-  return out.slice(0, 12);
+  return out;
+}
+
+export async function trendingSolana(): Promise<Token[]> {
+  const j = await get("onchain/networks/solana/trending_pools?include=base_token&duration=24h", 60_000);
+  return poolsToTokens(j).slice(0, 12);
+}
+
+/** Solana's busiest pools from CoinGecko: by number of trades ("most traded") or by dollar volume
+ *  (the "All tokens" list). 20 pools a page, up to 10 pages. */
+export type TopSort = "trades" | "volume";
+export async function topSolana(sort: TopSort, page = 1): Promise<Token[]> {
+  const s = sort === "trades" ? "h24_tx_count_desc" : "h24_volume_usd_desc";
+  const j = await get(`onchain/networks/solana/pools?include=base_token&sort=${s}&page=${page}`, 60_000);
+  return poolsToTokens(j);
 }
 
 export async function search(q: string): Promise<Token[]> {
@@ -79,23 +100,24 @@ export async function search(q: string): Promise<Token[]> {
   ]);
   const out: Token[] = [];
   void coins; // short rounds need minute prices, so only onchain tokens are listed
-  if (pools.status === "fulfilled") {
-    const toks = new Map<string, any>();
-    for (const inc of pools.value.included || []) toks.set(inc.id, inc.attributes);
-    const seen = new Set<string>();
-    for (const p of (pools.value.data || []).slice(0, 10)) {
-      const t = toks.get(p.relationships?.base_token?.data?.id);
-      if (!t || seen.has(t.address)) continue;
-      seen.add(t.address);
-      out.push({
-        coinId: onchainId("solana", t.address),
-        name: t.name,
-        symbol: (t.symbol || "").toUpperCase(),
-        image: t.image_url && t.image_url !== "missing.png" ? t.image_url : undefined,
-        price: Number(p.attributes?.base_token_price_usd),
-        pool: p.attributes?.address,
-        liquidity: p.attributes?.reserve_in_usd !== undefined ? Number(p.attributes.reserve_in_usd) : undefined,
-      });
+  if (pools.status === "fulfilled") out.push(...poolsToTokens({ ...pools.value, data: (pools.value.data || []).slice(0, 10) }));
+  return out;
+}
+
+/** Price and 24 h change for many Solana tokens in one call (CoinGecko onchain simple token price),
+ *  up to 30 addresses a request. Used for lists of saved tokens (favourites), where one call per
+ *  token would be slow on a phone. Keys are mint addresses. */
+export async function pricesFor(mints: string[]): Promise<Record<string, { price?: number; change24h?: number }>> {
+  const out: Record<string, { price?: number; change24h?: number }> = {};
+  const uniq = [...new Set(mints)].filter((m) => /^[A-Za-z0-9]{20,64}$/.test(m));
+  for (let i = 0; i < uniq.length; i += 30) {
+    const part = uniq.slice(i, i + 30).sort();
+    const j = await get(`onchain/simple/networks/solana/token_price/${part.join(",")}?include_24hr_price_change=true`, 30_000);
+    const a = j?.data?.attributes || {};
+    const pick = (o: any, m: string) => (o ? o[m] ?? o[m.toLowerCase()] : undefined);
+    for (const m of part) {
+      const p = pick(a.token_prices, m), c = pick(a.h24_price_change_percentage, m);
+      out[m] = { price: p !== undefined && p !== null ? Number(p) : undefined, change24h: c !== undefined && c !== null ? Number(c) : undefined };
     }
   }
   return out;
@@ -164,7 +186,11 @@ export async function betSeries(t: Token, fromTs: number, toTs: number): Promise
   const agg = toTs - fromTs > 2 * 3600 ? 15 : 1;
   const step = agg * 60;
   const limit = Math.min(100, Math.max(2, Math.ceil((toTs - fromTs) / step) + 2));
-  const j = await get(`onchain/networks/${network}/pools/${t.pool}/ohlcv/minute?aggregate=${agg}&limit=${limit}&token=${address}`, 25_000);
+  // A window that ended a while ago (a finished bet) is asked for by its end time; otherwise the
+  // newest candles would push it out and the chart would be a straight line from start to end.
+  const ended = (DEMO ? demoNow() : Math.floor(Date.now() / 1000)) - toTs > 2 * step;
+  const before = ended ? `&before_timestamp=${Math.ceil((toTs + step) / step) * step}` : "";
+  const j = await get(`onchain/networks/${network}/pools/${t.pool}/ohlcv/minute?aggregate=${agg}&limit=${limit}&token=${address}${before}`, ended ? 3600_000 : 25_000);
   const list: number[][] = j.data?.attributes?.ohlcv_list || [];
   const sorted = [...list].sort((a, b) => a[0] - b[0]);
   // Start from the last candle that had fully closed by fromTs, the same rule the settler uses for

@@ -15,7 +15,8 @@ declare_id!("8nFTfjMgbtG95ziZy9PNci7NkxeNdUnY6osQtxJMbq5A");
 /// - A stake can only go to that bet's winner, back to its players, or the fee fixed when the
 ///   bet was posted (max 5%).
 /// - The resolver only posts two prices; it cannot pick the winner or send money anywhere else.
-/// - The poster can cancel an untaken bet at any time; untaken bets can't be taken after expiry.
+/// - The poster can cancel an untaken bet at any time; untaken bets can't be taken after expiry,
+///   and once expired anyone can send the stake back to the poster (never anywhere else).
 #[program]
 pub mod boardman_pools {
     use super::*;
@@ -37,43 +38,29 @@ pub mod boardman_pools {
         Ok(())
     }
 
+    /// Post a bet that stays open for 24 hours (the original instruction, kept for older clients).
     pub fn create_bet(ctx: Context<CreateBet>, coin_id: String, side: u8, stake: u64, duration: i64) -> Result<()> {
+        post(ctx, coin_id, side, stake, duration, OPEN_FOR)
+    }
+
+    /// Post a bet and choose how long it stays open for someone to take it: 1 hour, 6 hours,
+    /// 24 hours or 3 days. After that nobody can take it and the stake can be refunded.
+    pub fn create_bet_v2(ctx: Context<CreateBet>, coin_id: String, side: u8, stake: u64, duration: i64, open_for: i64) -> Result<()> {
+        require!(open_for == 3_600 || open_for == 21_600 || open_for == 86_400 || open_for == 259_200, PoolError::BadExpiry);
+        post(ctx, coin_id, side, stake, duration, open_for)
+    }
+
+    /// An untaken bet past its expiry: anyone (the scheduled job) can send the stake back to the
+    /// poster. The money can only go to the poster.
+    pub fn refund_expired(ctx: Context<RefundExpired>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
-        require!(!coin_id.is_empty() && coin_id.len() <= MAX_COIN_ID, PoolError::BadCoin);
-        require!(side == SIDE_UP || side == SIDE_DOWN, PoolError::BadSide);
-        require!(duration == 900 || duration == 3600 || duration == 86_400, PoolError::BadTimes);
-        require!(stake >= MIN_STAKE, PoolError::StakeTooSmall);
-        require!(stake <= MAX_STAKE, PoolError::StakeTooLarge);
-
-        let config = &mut ctx.accounts.config;
         let b = &mut ctx.accounts.bet;
-        b.id = config.next_bet_id;
-        b.creator = ctx.accounts.creator.key();
-        b.taker = Pubkey::default();
-        b.coin_id = coin_id;
-        b.creator_side = side;
-        b.stake = stake;
-        b.duration = duration;
-        b.fee_bps = config.fee_bps;
-        b.created_ts = now;
-        b.expires_ts = now + OPEN_FOR;
-        b.match_ts = 0;
-        b.end_ts = 0;
-        b.status = STATUS_OPEN;
-        b.outcome = OUTCOME_NONE;
-        b.start_price = 0;
-        b.end_price = 0;
-        b.bump = ctx.bumps.bet;
-        config.next_bet_id += 1;
-
-        system_program::transfer(
-            CpiContext::new(
-                ctx.accounts.system_program.to_account_info(),
-                system_program::Transfer { from: ctx.accounts.creator.to_account_info(), to: b.to_account_info() },
-            ),
-            stake,
-        )?;
-        emit!(BetPosted { bet: b.key(), id: b.id, creator: b.creator, coin_id: b.coin_id.clone(), side, stake, duration });
+        require!(b.status == STATUS_OPEN, PoolError::NotOpen);
+        require!(now >= b.expires_ts, PoolError::NotExpired);
+        b.status = STATUS_CANCELLED;
+        let stake = b.stake;
+        move_lamports(&b.to_account_info(), &ctx.accounts.creator.to_account_info(), stake)?;
+        emit!(BetCancelled { bet: b.key() });
         Ok(())
     }
 
@@ -164,6 +151,47 @@ pub mod boardman_pools {
         move_lamports(&bet_info, &ctx.accounts.taker.to_account_info(), stake)?;
         Ok(())
     }
+}
+
+/// Shared by create_bet and create_bet_v2.
+fn post(ctx: Context<CreateBet>, coin_id: String, side: u8, stake: u64, duration: i64, open_for: i64) -> Result<()> {
+    let now = Clock::get()?.unix_timestamp;
+    require!(!coin_id.is_empty() && coin_id.len() <= MAX_COIN_ID, PoolError::BadCoin);
+    require!(side == SIDE_UP || side == SIDE_DOWN, PoolError::BadSide);
+    require!(duration == 900 || duration == 3600 || duration == 86_400, PoolError::BadTimes);
+    require!(stake >= MIN_STAKE, PoolError::StakeTooSmall);
+    require!(stake <= MAX_STAKE, PoolError::StakeTooLarge);
+
+    let config = &mut ctx.accounts.config;
+    let b = &mut ctx.accounts.bet;
+    b.id = config.next_bet_id;
+    b.creator = ctx.accounts.creator.key();
+    b.taker = Pubkey::default();
+    b.coin_id = coin_id;
+    b.creator_side = side;
+    b.stake = stake;
+    b.duration = duration;
+    b.fee_bps = config.fee_bps;
+    b.created_ts = now;
+    b.expires_ts = now + open_for;
+    b.match_ts = 0;
+    b.end_ts = 0;
+    b.status = STATUS_OPEN;
+    b.outcome = OUTCOME_NONE;
+    b.start_price = 0;
+    b.end_price = 0;
+    b.bump = ctx.bumps.bet;
+    config.next_bet_id += 1;
+
+    system_program::transfer(
+        CpiContext::new(
+            ctx.accounts.system_program.to_account_info(),
+            system_program::Transfer { from: ctx.accounts.creator.to_account_info(), to: b.to_account_info() },
+        ),
+        stake,
+    )?;
+    emit!(BetPosted { bet: b.key(), id: b.id, creator: b.creator, coin_id: b.coin_id.clone(), side, stake, duration });
+    Ok(())
 }
 
 /// Move lamports out of a program-owned bet account, never below its rent-exempt floor.
@@ -279,6 +307,16 @@ pub struct CancelBet<'info> {
 }
 
 #[derive(Accounts)]
+pub struct RefundExpired<'info> {
+    #[account(mut, seeds = [b"bet", bet.id.to_le_bytes().as_ref()], bump = bet.bump, has_one = creator)]
+    pub bet: Account<'info, Bet>,
+    /// CHECK: the poster, who gets the stake back; checked by has_one on the bet.
+    #[account(mut)]
+    pub creator: UncheckedAccount<'info>,
+    pub payer: Signer<'info>,
+}
+
+#[derive(Accounts)]
 pub struct Settle<'info> {
     #[account(seeds = [b"config"], bump = config.bump, has_one = resolver, has_one = treasury)]
     pub config: Account<'info, Config>,
@@ -373,4 +411,8 @@ pub enum PoolError {
     BadPrice,
     #[msg("Bet balance too low")]
     Insolvent,
+    #[msg("Open for must be 1 hour, 6 hours, 24 hours or 3 days")]
+    BadExpiry,
+    #[msg("This bet hasn't expired yet")]
+    NotExpired,
 }

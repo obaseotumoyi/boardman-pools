@@ -7,7 +7,7 @@ import bs58 from "bs58";
 import { Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import { cg, json } from "./cg.js";
 import { pickPool, poolsPath } from "../lib/price-pool.js";
-import { BET_DISC, configPda, decodeBet, decodeConfig, ixSettle, PRICE_SCALE, STATUS, TIMEOUT } from "../lib/pools.js";
+import { BET_DISC, configPda, decodeBet, decodeConfig, ixRefundExpired, ixSettle, PRICE_SCALE, STATUS, TIMEOUT } from "../lib/pools.js";
 
 /** The token's price at ts: the close of the last 1-minute candle that had fully closed by ts.
  *  CoinGecko only has candles for minutes with trades, so on a quiet token the last trade can be
@@ -105,15 +105,42 @@ export async function settleBet(env, betAddress) {
   }
 }
 
-/** Live bets whose time is up (with a minute's grace so CoinGecko has the closing candle). */
+/** Live bets whose time is up (with a minute's grace so CoinGecko has the closing candle), and
+ *  untaken bets past their expiry, whose stakes go back to their posters. */
 export async function dueBets(env) {
   const call = rpc(env.SOLANA_RPC || "https://api.devnet.solana.com");
   const res = await call("getProgramAccounts", [env.PROGRAM_ID, { encoding: "base64", commitment: "confirmed", filters: [{ memcmp: { offset: 0, bytes: bs58.encode(Uint8Array.from(BET_DISC)) } }] }]);
   const now = Math.floor(Date.now() / 1000);
   const out = [];
+  const expired = [];
   for (const a of res || []) {
     const b = decodeBet(Buffer.from(b64(a.account.data[0])));
-    if (b && b.status === STATUS.LIVE && now >= b.endTs + 60 && now <= b.endTs + TIMEOUT) out.push(a.pubkey);
+    if (!b) continue;
+    if (b.status === STATUS.LIVE && now >= b.endTs + 60 && now <= b.endTs + TIMEOUT) out.push(a.pubkey);
+    else if (b.status === STATUS.OPEN && now >= b.expiresTs + 30) expired.push({ bet: a.pubkey, creator: b.creator.toBase58() });
   }
+  out.expired = expired;
   return out;
+}
+
+/** Send an expired, untaken bet's stake back to its poster (program instruction refund_expired).
+ *  The resolver only pays the network fee; the program sends the money to the poster and nowhere else. */
+export async function refundExpiredBet(env, bet, creator) {
+  const secret = env.RESOLVER_SECRET;
+  if (!secret || !env.PROGRAM_ID) return { ok: false, error: "not set up" };
+  const call = rpc(env.SOLANA_RPC || "https://api.devnet.solana.com");
+  const resolver = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(secret)));
+  const tx = new Transaction().add(ixRefundExpired(new PublicKey(env.PROGRAM_ID), new PublicKey(bet), new PublicKey(creator), resolver.publicKey));
+  try {
+    const { value: { blockhash } } = await call("getLatestBlockhash", [{ commitment: "confirmed" }]);
+    tx.recentBlockhash = blockhash;
+    tx.feePayer = resolver.publicKey;
+    tx.sign(resolver);
+    // The preflight check stops a refund the program would refuse (for example before the
+    // program upgrade that added refund_expired), so a refused refund costs no fee.
+    const sig = await call("sendTransaction", [Buffer.from(tx.serialize()).toString("base64"), { encoding: "base64", preflightCommitment: "confirmed" }]);
+    return { ok: true, signature: sig };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e).slice(0, 160) };
+  }
 }

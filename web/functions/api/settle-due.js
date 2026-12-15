@@ -1,8 +1,8 @@
-// POST /api/settle-due  Settles every live bet whose time is up. Called once a minute by the
+// POST /api/settle-due  Settles every live bet whose time is up, and refunds untaken bets past their expiry. Called once a minute by the
 // boardman-pools-cron Worker. Needs the header x-cron-key matching the CRON_KEY secret, so only
 // the scheduled job can make the site loop over all bets.
 import { json } from "../../server/cg.js";
-import { dueBets, settleBet } from "../../server/settle.js";
+import { dueBets, refundExpiredBet, settleBet } from "../../server/settle.js";
 
 const same = (a, b) => {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
@@ -23,7 +23,10 @@ export async function onRequestPost({ request, env }) {
     try { body = await r.json(); } catch {}
     results.push({ bet, status: r.status, settled: !!body.settled, error: body.error });
   }
-  return json(200, { checked: due.length, results });
+  // Untaken bets past their expiry: stakes back to their posters, a few each minute.
+  const refunds = [];
+  for (const x of (due.expired || []).slice(0, 5)) refunds.push({ bet: x.bet, ...(await refundExpiredBet(env, x.bet, x.creator)) });
+  return json(200, { checked: due.length, results, refunds });
 }
 
 export const onRequest = () => json(405, { error: "POST only" });

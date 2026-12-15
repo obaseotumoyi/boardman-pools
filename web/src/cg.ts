@@ -84,12 +84,26 @@ export async function trendingSolana(): Promise<Token[]> {
 }
 
 /** Solana's busiest pools from CoinGecko: by number of trades ("most traded") or by dollar volume
- *  (the "All tokens" list). 20 pools a page, up to 10 pages. */
+ *  (the "All tokens" list). Page 1 to 3 here covers CoinGecko's first 9 pages. */
 export type TopSort = "trades" | "volume";
 export async function topSolana(sort: TopSort, page = 1): Promise<Token[]> {
   const s = sort === "trades" ? "h24_tx_count_desc" : "h24_volume_usd_desc";
-  const j = await get(`onchain/networks/solana/pools?include=base_token&sort=${s}&page=${page}`, 60_000);
-  return poolsToTokens(j);
+  // CoinGecko sends 20 pools a page; after the filter below only a few are left, so one "page" here
+  // is three CoinGecko pages fetched together (pages 1-3, 4-6, 7-9).
+  const pages = [0, 1, 2].map((i) => (page - 1) * 3 + 1 + i).filter((n) => n <= 10);
+  const all = await Promise.all(pages.map((n) => get(`onchain/networks/solana/pools?include=base_token&sort=${s}&page=${n}`, 60_000).catch(() => ({ data: [], included: [] }))));
+  const j = { data: all.flatMap((x: any) => x.data || []), included: all.flatMap((x: any) => x.included || []) };
+  // Keep these lists to tokens worth betting on: a pool with real money in it (the same $50k bar as
+  // the low-liquidity warning), no dollar-pegged coins, and one row per name (copycats share names).
+  const names = new Set<string>();
+  return poolsToTokens(j).filter((t) => {
+    if (t.liquidity !== undefined && isFinite(t.liquidity) && t.liquidity < LOW_LIQUIDITY_USD) return false;
+    if (t.price && t.price > 0.97 && t.price < 1.03 && Math.abs(t.change24h ?? 0) < 1.5) return false;
+    const n = t.name.toLowerCase(), sym = `$${t.symbol.toLowerCase()}`;
+    if (names.has(n) || names.has(sym)) return false;
+    names.add(n); names.add(sym);
+    return true;
+  });
 }
 
 export async function search(q: string): Promise<Token[]> {

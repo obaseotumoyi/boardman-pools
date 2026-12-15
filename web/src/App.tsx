@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import cgMark from "./assets/coingecko-mark.png";
+import cgMark from "./assets/coingecko-mark.svg";
 import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import {
   airdrop, balanceOf, DEVNET_STEPS, EXPLORER, fetchResult, findWallets, getBet, getBets, getConfig, phantomBrowseLink, plainError,
@@ -414,7 +414,7 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
   const settledBlock = (
     <section className="stack-8" aria-labelledby="done">
       <div className="row head-i"><h2 id="done" className="t2">Recent results</h2><InfoTip id="settled" label="Just settled">Real bets, decided by CoinGecko's price and paid out on Solana.</InfoTip></div>
-      {settled.length === 0 ? <div className="card sub">No results yet. Finished bets show up here.</div> : <div className="stack-8">{settled.map((b) => <SettledRow key={b.address} b={b} />)}</div>}
+      {settled.length === 0 ? <div className="card sub">No results yet. Finished bets show up here.</div> : <><div className="stack-8">{settled.map((b) => <SettledRow key={b.address} b={b} />)}</div><CgCredit className="near" /></>}
     </section>
   );
   const mineBlock = (
@@ -455,7 +455,10 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
                   ? (mineTab === "active"
                     ? <div className="card stack-8"><p className="sub">No active bets. Post one, or take someone's from the open bets.</p><div className="row wrap-row"><a className="btn btn-primary" href={phone ? "#/post" : "#/"}>Post a bet</a>{phone && <a className="btn btn-secondary" href="#/">See open bets</a>}</div></div>
                     : <div className="card sub">No finished bets yet. Your wins and losses show up here.</div>)
-                  : <div className="stack-8">{list.map((b) => <MineRow key={b.address} b={b} me={me!} />)}</div>}
+                  : mineTab === "active"
+                    ? <ActiveGroups list={list} me={me!} />
+                    : <div className="stack-8">{list.map((b) => <MineRow key={b.address} b={b} me={me!} />)}</div>}
+                {mineTab !== "activity" && list.length > 0 && <CgCredit className="near" />}
               </>
             )}
           </section>
@@ -467,6 +470,7 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
       <div className="stack">
         <GetStarted wallet={wallet} />
         {gsGone() && wallet.pk && <Faucet wallet={wallet} />}
+        {me && <PendingBets bets={mine} />}
         <TokenSearch onActive={setSearching} />
         {!searching && (
           <>
@@ -485,6 +489,7 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
     <div className="cols">
       <div className="stack">
         <GetStarted wallet={wallet} />
+        {me && <PendingBets bets={mine} />}
         {openBlock}
         {me && mineSplit}
         <div className="two-lists">{trendBlock}{tradedBlock}</div>
@@ -788,7 +793,7 @@ function MineRow({ b, me }: { b: Bet; me: string }) {
   return (
     <a className="tile" href={`#/b/${b.address}`}>
       <TokenIcon t={t} />
-      <span className="grow"><span className="hl row" style={{ gap: 6 }}><TokenName t={t} /> <Side s={mySide} /></span><span className="sub num clip" style={{ display: "block" }}>{sol(b.stake)} SOL · {mins(b.duration)}</span>{b.status === STATUS.LIVE && now() < b.endTs ? <span className="sub num clip" style={{ display: "block" }}>{endsText(b.endTs, true)}</span> : b.status === STATUS.OPEN ? <span className="sub clip" style={{ display: "block" }}>Waiting for a taker · {expiresIn(b.expiresTs)}</span> : null}</span>
+      <span className="grow"><span className="hl row" style={{ gap: 6 }}><TokenName t={t} /> <Side s={mySide} /></span><span className="sub num clip" style={{ display: "block" }}>{sol(b.stake)} SOL · {mins(b.duration)}</span>{b.status === STATUS.LIVE && now() < b.endTs ? <span className="sub num clip" style={{ display: "block" }}>{endsText(b.endTs, true)}</span> : b.status === STATUS.OPEN ? <span className={`sub num clip${b.expiresTs - now() < 3600 ? " warn-t" : ""}`} style={{ display: "block" }}>{expiresIn(b.expiresTs)}</span> : null}</span>
       <span className="tile-end"><Move b={b} t={t} mySide={mySide} />{status}</span>
     </a>
   );
@@ -1674,7 +1679,7 @@ function TokenSearch({ autoFocus, onActive }: { autoFocus?: boolean; onActive?: 
       <div aria-live="polite" className="stack-8">
         {failed && <div className="notice notice-err" role="alert">Couldn't search right now. <button type="button" className="btn btn-sm btn-secondary" onClick={() => setN((x) => x + 1)}>Try again</button></div>}
         {results && results.length === 0 && <p className="sub">Nothing found on Solana. Try the token's symbol or paste its address.</p>}
-        {results && results.length > 0 && <div className="tlist card-flat">{results.map((t) => <TokenLine key={t.coinId} t={t} />)}</div>}
+        {results && results.length > 0 && <><div className="tlist card-flat">{results.map((t) => <TokenLine key={t.coinId} t={t} />)}</div><CgCredit className="near" /></>}
       </div>
     </div>
   );
@@ -1723,7 +1728,7 @@ function TokensPage({ tab: tab0, post }: { tab?: TokTab; post?: boolean }) {
     setAllBusy(true); setAllErr(false);
     topSolana("volume", p).then((r) => {
       setAll((cur) => { const seen = new Set((p === 1 ? [] : cur || []).map((x) => x.coinId)); return [...(p === 1 ? [] : cur || []), ...r.filter((x) => !seen.has(x.coinId))]; });
-      setPage(p); setMore(r.length > 0 && p < 10);
+      setPage(p); setMore(r.length > 0 && p < 3);
     }).catch(() => setAllErr(true)).finally(() => setAllBusy(false));
   }, []);
   useEffect(() => { if (tab === "all" && !all && !allBusy) loadAll(1); }, [tab]); // eslint-disable-line
@@ -1745,7 +1750,7 @@ function TokensPage({ tab: tab0, post }: { tab?: TokTab; post?: boolean }) {
         <div className="tlist card-flat">{all.map((t) => <TokenLine key={t.coinId} t={t} meta="volume" />)}</div>
         {allErr && <div className="notice notice-err" role="alert">Couldn't load more. <button type="button" className="btn btn-sm btn-secondary" onClick={() => loadAll(page + 1)}>Try again</button></div>}
         {more && !allErr && <button type="button" className="btn btn-secondary" onClick={() => loadAll(page + 1)} aria-busy={allBusy} disabled={allBusy}>{allBusy ? <><span className="spinner" aria-hidden="true" />Loading more</> : "Load more tokens"}</button>}
-        {!more && <p className="sub">That's Solana's 200 busiest pools. Search for anything else.</p>}
+        {!more && <p className="sub">That's every token with a well-funded pool among Solana's busiest. Search for anything else.</p>}
       </>
     );
   })();
@@ -1765,8 +1770,9 @@ function TokensPage({ tab: tab0, post }: { tab?: TokTab; post?: boolean }) {
           </div>
           {tab === "all" && <p className="sub">Ranked by dollars traded in the last 24 hours.</p>}
           {tab === "traded" && <p className="sub">Ranked by the number of trades in the last 24 hours.</p>}
+          {(tab === "all" || tab === "traded") && <p className="sub">Only tokens with at least $50k in their trading pool. Search finds the rest.</p>}
           {body}
-          {tab !== "fav" && <CgCredit className="near" />}
+          {(tab !== "fav" || favs.length > 0) && <CgCredit className="near" />}
         </>
       )}
     </div>
@@ -2010,4 +2016,52 @@ function FavList({ favs }: { favs: Saved[] }) {
   if (failed && !px) return <div className="tlist card-flat">{favs.map((s) => <SavedLine key={s.coinId} s={s} />)}</div>;
   if (!px) return <LineSkeleton n={Math.min(6, favs.length)} />;
   return <div className="tlist card-flat">{favs.map((s) => <TokenLine key={s.coinId} t={{ ...s, ...px[mintOf(s.coinId)] } as Token} />)}</div>;
+}
+
+// ================================================================ your bets waiting for a taker
+/** Your posted bets nobody has taken yet: on Home, so you can see, share or cancel them at a glance. */
+function PendingBets({ bets }: { bets: Bet[] }) {
+  const waiting = bets.filter((b) => b.status === STATUS.OPEN).sort((a, b) => a.expiresTs - b.expiresTs);
+  if (!waiting.length) return null;
+  return (
+    <section className="stack-8 pending" aria-labelledby="pending-h">
+      <div className="row between">
+        <div className="row head-i"><h2 id="pending-h" className="t2">Waiting for a taker <span className="count-pill num">{waiting.length}</span></h2><InfoTip id="pending" label="Waiting for a taker">Bets you posted that nobody has taken yet. Share one to find a taker, or cancel it to get your stake back. If nobody takes it before it expires, your stake comes back by itself.</InfoTip></div>
+        <a className="see-all callout" href="#/mine">My bets</a>
+      </div>
+      <div className="tlist card-flat">{waiting.slice(0, 5).map((b) => <PendingRow key={b.address} b={b} />)}</div>
+      {waiting.length > 5 && <a className="callout" href="#/mine">See all {waiting.length} waiting bets</a>}
+    </section>
+  );
+}
+function PendingRow({ b }: { b: Bet }) {
+  const t = useToken(b.coinId);
+  const expired = b.expiresTs <= now();
+  const soon = !expired && b.expiresTs - now() < 3600;
+  return (
+    <div className="tline">
+      <a className="tline-main act-row" href={`#/b/${b.address}`} aria-label={`Your ${t?.symbol || "token"} bet: ${sideName(b.creatorSide)}, ${sol(b.stake)} SOL, ${mins(b.duration)}. ${expired ? "Expired, stake on its way back" : expiresIn(b.expiresTs)}. Open to share or cancel.`}>
+        <TokenIcon t={t} />
+        <span className="grow min0" aria-hidden="true">
+          <span className="hl row" style={{ gap: 6 }}><TokenName t={t} /> <Side s={b.creatorSide} /></span>
+          <span className="sub num clip block">{sol(b.stake)} SOL · {mins(b.duration)}</span>
+        </span>
+        <span className="tline-end" aria-hidden="true">
+          <span className={`pill ${expired ? "pill-none" : soon ? "pill-warn" : "pill-none"}`}>{expired ? "Refunding" : "Waiting"}</span>
+          <span className={`sub num${soon ? " warn-t" : ""}`}>{expired ? "stake coming back" : expiresIn(b.expiresTs).replace("Expires in ", "ends in ")}</span>
+        </span>
+      </a>
+    </div>
+  );
+}
+/** My bets, Active tab: bets waiting for a taker first, then running ones. */
+function ActiveGroups({ list, me }: { list: Bet[]; me: string }) {
+  const waiting = list.filter((b) => b.status === STATUS.OPEN);
+  const running = list.filter((b) => b.status === STATUS.LIVE);
+  return (
+    <div className="stack">
+      {waiting.length > 0 && <section className="stack-8" aria-label="Waiting for a taker"><h3 className="caption ink-2" style={{ margin: 0 }}>Waiting for a taker · {waiting.length}</h3><div className="stack-8">{waiting.map((b) => <MineRow key={b.address} b={b} me={me} />)}</div></section>}
+      {running.length > 0 && <section className="stack-8" aria-label="Running"><h3 className="caption ink-2" style={{ margin: 0 }}>Running · {running.length}</h3><div className="stack-8">{running.map((b) => <MineRow key={b.address} b={b} me={me} />)}</div></section>}
+    </div>
+  );
 }

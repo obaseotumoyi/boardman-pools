@@ -53,7 +53,11 @@ const bets: DBet[] = [
   // and one of yours that expired with no taker, refunded
   const gone = mk(ME, POPCAT, 2, 10, 900, 26 * 60);
   Object.assign(gone, { status: STATUS.CANCELLED });
-  bets.push(live, done, gone);
+  // and two of yours still waiting for a taker
+  const w1 = mk(ME, SOL, 1, 10, 3600, 35);
+  const w2 = mk(ME, MOODENG, 2, 5, 900, 300);
+  Object.assign(w2, { expiresTs: t0 + 40 * 60 });
+  bets.push(live, done, gone, w1, w2);
 }
 let balance = 2.48;
 const same = (a: number[], b: Uint8Array) => a.every((x, i) => b[i] === x);

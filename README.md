@@ -4,7 +4,7 @@
 
 Pick a token, call it up or down, and wait for someone to take the other side. When time runs out, CoinGecko's price settles it and a Solana program pays the winner.
 
-[Try it ↗](https://boardman-pools.pages.dev) · [Watch the demo ↗](#demo) · [Run it locally](#10--run-it-yourself) · [What works today](#11--what-works-today) · [Long Tail hackathon ↗](https://superteam.fun/earn/hackathon/long-tail)
+[Try it ↗](https://boardman-pools.pages.dev) · [Watch the demo ↗](https://youtu.be/L3C4ondg_U4) · [Run it locally](#10--run-it-yourself) · [What works today](#11--what-works-today) · [Long Tail hackathon ↗](https://superteam.fun/earn/hackathon/long-tail)
 
 SOLANA DEVNET / ANCHOR 0.32 / COINGECKO ONCHAIN API / CLOUDFLARE PAGES + WORKERS / REACT
 
@@ -236,8 +236,7 @@ The program builds with Anchor 0.32 and Agave 4.3: `cargo-build-sbf --arch v3`.
 | BONK, 15 minutes: Up won by 0.63%, paid in one transaction | [`58M9wrxR…Z7R5p`](https://explorer.solana.com/tx/58M9wrxRkamSqePGCctfHuAUMjcHxFZPNEZ1bHfgKHHxG9igTxbgJbgqKgpqKkv6LW2KvUt1Wvny6tUD7XWZ7R5p?cluster=devnet) |
 | Stakes on POPCAT, BONK, BROK, SKYNET and others | All settled within about 2 minutes of ending, 3% fee every time |
 | Posting with a 1-hour and a 3-day expiry | Live stakes on the program since the upgrade |
-
-**Built and tested, not yet seen on its own on chain:** the automatic refund of an expired stake. `refund_expired` passed on a local validator, and on devnet it correctly refuses a stake that hasn't expired yet. The first live one is due today.
+| A PUNCH stake expired with no taker: the stake came back on its own | Shown in My bets › Activity as "Expired with no taker: stake back", and in the demo video |
 
 **Deliberately not here:** mainnet, real money, and a second price source. This is a devnet product. Test SOL has no value.
 
@@ -251,7 +250,9 @@ The program builds with Anchor 0.32 and Agave 4.3: `cargo-build-sbf --arch v3`.
 Real money would need an external audit, a second price source next to CoinGecko, and a licence in every country it opens in. 18+ only.
 
 <a id="demo"></a>
-**Demo video:** _link added after upload_
+**Demo video (3 min):** [youtu.be/L3C4ondg_U4](https://youtu.be/L3C4ondg_U4)
+
+[![Boardman Pools demo video](docs/demo-thumbnail.jpg)](https://youtu.be/L3C4ondg_U4)
 
 ---
 

@@ -413,7 +413,7 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
   );
   const settledBlock = (
     <section className="stack-8" aria-labelledby="done">
-      <div className="row head-i"><h2 id="done" className="t2">Recent results</h2><InfoTip id="settled" label="Just settled">Real bets, decided by CoinGecko's price and paid out on Solana.</InfoTip></div>
+      <div className="row head-i"><h2 id="done" className="t2">Recent results</h2><InfoTip id="settled" label="Recent results">Real bets, decided by CoinGecko's price and paid out on Solana.</InfoTip></div>
       {settled.length === 0 ? <div className="card sub">No results yet. Finished bets show up here.</div> : <><div className="stack-8">{settled.map((b) => <SettledRow key={b.address} b={b} />)}</div><CgCredit className="near" /></>}
     </section>
   );
@@ -470,7 +470,6 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
       <div className="stack">
         <GetStarted wallet={wallet} />
         {gsGone() && wallet.pk && <Faucet wallet={wallet} />}
-        {me && <PendingBets bets={mine} />}
         <TokenSearch onActive={setSearching} />
         {!searching && (
           <>
@@ -489,7 +488,6 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
     <div className="cols">
       <div className="stack">
         <GetStarted wallet={wallet} />
-        {me && <PendingBets bets={mine} />}
         {openBlock}
         {me && mineSplit}
         <div className="two-lists">{trendBlock}{tradedBlock}</div>

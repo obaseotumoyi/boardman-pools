@@ -1,155 +1,258 @@
 # Boardman Pools
 
-**Up or down? Take someone on, on any Solana token, even one that launched this morning.**
+**Stake against another trader on where any Solana token goes next.**
 
-Boardman Pools is one-on-one betting on short market moves, on Solana. You post a bet: any token CoinGecko tracks onchain, Up or Down, a stake in SOL, and 15 minutes, 1 hour or 1 day. It goes on a public board, and anyone can take the other side for the same stake. Once someone does, the bet is locked between the two of you and the clock starts. When time is up, CoinGecko's onchain price decides it, and the winner is paid both stakes automatically, with nobody pressing a button. No bookie, no house odds, no pool: always two people.
+Pick a token, call it up or down, and wait for someone to take the other side. When time runs out, CoinGecko's price settles it and a Solana program pays the winner.
 
-- **Live app (Solana devnet):** https://boardman-pools.pages.dev
-- **Program:** [`8nFTfjMgbtG95ziZy9PNci7NkxeNdUnY6osQtxJMbq5A`](https://explorer.solana.com/address/8nFTfjMgbtG95ziZy9PNci7NkxeNdUnY6osQtxJMbq5A?cluster=devnet) on Solana devnet
-- **Hackathon:** Long Tail (CoinGecko API x Superteam), Consumer Apps track
-- Powered by [CoinGecko API](https://www.coingecko.com/en/api?utm_source=boardman-pools&utm_medium=referral)
+[Try it ↗](https://boardman-pools.pages.dev) · [Watch the demo ↗](#demo) · [Run it locally](#10--run-it-yourself) · [What works today](#11--what-works-today) · [Long Tail hackathon ↗](https://superteam.fun/earn/hackathon/long-tail)
 
-| The board | A live bet |
+SOLANA DEVNET / ANCHOR 0.32 / COINGECKO ONCHAIN API / CLOUDFLARE PAGES + WORKERS / REACT
+
+| Home, with the walkthrough for new players | Tokens: the most traded on Solana |
 |---|---|
-| ![Open bets with each token's price move](docs/board.jpg) | ![A live 15-minute bet](docs/bet-live.jpg) |
-| **Paid automatically** | **The payout on Solana** |
-| ![The result page](docs/bet-result.jpg) | ![The settle transaction on Solana Explorer](docs/payout-explorer.jpg) |
+| ![Home with the walkthrough for new players](docs/home-tour.jpg) | ![The Tokens page: most traded on Solana, from CoinGecko](docs/tokens.jpg) |
+| **A finished stake, settled on CoinGecko's price** | **The payout on Solana Explorer** |
+| ![A finished bet, settled on CoinGecko's price](docs/bet-result.jpg) | ![The payout transaction on Solana Explorer: winner +0.194 SOL, fee +0.006 SOL](docs/payout-explorer.jpg) |
 
-## Try it in 2 minutes
+Powered by [CoinGecko API](https://www.coingecko.com/en/api?utm_source=boardman-pools&utm_medium=referral).
 
-1. In Phantom: Settings, Developer Settings, turn on Testnet Mode, then choose **Solana Devnet**. (Solflare and Backpack work too.)
-2. Open the app and connect your wallet.
-3. Tap **Get free test SOL**: the app's own faucet sends 0.3 test SOL to new wallets.
-4. Take an open bet from the board, or post your own. Your bet page shows a live price chart, how far ahead or behind you are, and a countdown. When time is up, you're paid automatically, usually within 2 minutes.
+---
 
-## What we built during the hackathon (all of it after 1 Dec 2026)
+## Contents
 
-Boardman already existed as a peer-to-peer sports betting app on Base (EVM). Pools is a separate product. Nothing in this repository existed before 1 Dec: all of it was built for this hackathon, starting on 14 Dec:
+| | |
+|---|---|
+| [01 · Where this comes from](#01--where-this-comes-from) | Boardman, and why Pools exists |
+| [02 · The idea](#02--the-idea) | Two people, one token, one window of time |
+| [03 · The life of a stake](#03--the-life-of-a-stake) | Post, take, settle, refund |
+| [04 · How the CoinGecko API is used](#04--how-the-coingecko-api-is-used) | Every endpoint, and the pricing rule |
+| [05 · How Solana is used](#05--how-solana-is-used) | The program, the instructions, who can move money |
+| [06 · Architecture](#06--architecture) | What runs where |
+| [07 · Engineering decisions](#07--engineering-decisions) | The things that broke, and what I changed |
+| [08 · Built for the hackathon](#08--built-for-the-hackathon) | Everything here is from December 2026 |
+| [09 · Repository map](#09--repository-map) | Where the code lives |
+| [10 · Run it yourself](#10--run-it-yourself) | Setup, keys, deploy |
+| [11 · What works today](#11--what-works-today) | Proven on chain, and what isn't yet |
 
-- **A Solana program,** `boardman_pools` (Anchor 0.32, built for sBPF v3). Each bet's stakes are held in its own program account.
-- **Automatic settlement:** a scheduled Cloudflare Worker runs every minute. It reads CoinGecko's 1-minute onchain prices for the start and end of every finished bet, and posts them on chain. The program pays the winner in the same transaction.
-- **A web app** for phone and desktop:
-  - a board of open bets, filterable by length, side, stake and token;
-  - each bet shows the token's price line and % move over the same window as the bet (15 minutes, 1 hour or 24 hours);
-  - a Tokens page: search any Solana token, or browse all tokens, trending, most traded and your starred favourites (price, 24 h move and a star on every row);
-  - Home with open bets, your recent tokens, trending, most traded and recent results;
-  - bet pages with a live line or candle chart you can zoom (buttons, pinch or keys), showing the run-up before the bet started;
-  - a choice of how long an untaken bet stays open (1 hour, 6 hours, 24 hours by default, or 3 days), with automatic refunds when nobody takes it;
-  - "My bets" with active, history (each with its real price line) and an activity log, plus Settings (wallet, alerts, default expiry, help);
-  - a five-step walkthrough for new players, replayable from Settings;
-  - bet alerts and share links with preview cards.
-- **Trust and safety in the UI:**
-  - a verified list of well-known token addresses;
-  - a "Lookalike" warning on copycat tokens (for example a fake BONK);
-  - a low-liquidity warning on thin tokens;
-  - tokens with no CoinGecko trading price can't be bet on.
-- **A built-in test-SOL faucet,** so judges and new users can play without hunting for devnet SOL.
+---
 
-Reused from Boardman: the brand, the visual design system and the plain-language copy rules.
+## 01 · Where this comes from
 
-## How the CoinGecko API is used
+Boardman is a one-on-one staking product. Two people disagree about an outcome, both put money down, the stakes wait in escrow, and the winner is paid automatically when the result is known. No house setting odds, no pool of strangers. You against one other person, on terms you both saw before you agreed.
 
-Everything runs on CoinGecko's onchain (GeckoTerminal) data, which is why long-tail tokens work: a token that started trading today already has a price and 1-minute candles.
+The first version of Boardman was built around sports and events. The question I kept getting from traders was simpler: *can I do this on a price?* Not a prediction market with order books and liquidity providers. Just me saying BONK is going down in the next hour, and somebody who thinks otherwise putting the same amount against me.
 
-| What | Endpoint |
-| --- | --- |
-| Trending long-tail tokens | `/onchain/networks/solana/trending_pools` |
-| "Most traded" and "All tokens" lists | `/onchain/networks/solana/pools?sort=h24_tx_count_desc` and `?sort=h24_volume_usd_desc` |
-| Prices for a whole list of favourites in one call | `/onchain/simple/networks/solana/token_price/{addresses}?include_24hr_price_change=true` |
+Boardman Pools is that. It lets users and traders stake against their peers on the market movement of any token CoinGecko tracks on Solana, including tokens that started trading this morning.
+
+## 02 · The idea
+
+You post a stake:
+
+- **a token:** anything with a CoinGecko onchain price on Solana;
+- **a direction:** Up or Down;
+- **an amount:** 0.01 to 2 SOL on devnet;
+- **a length:** 15 minutes, 1 hour or 1 day;
+- **how long it stays open:** 1 hour, 6 hours, 24 hours (the default) or 3 days.
+
+It goes on a public board. Anyone can take the opposite side for the same amount. The moment they do, the stake is locked between the two of you and the clock starts. When it ends, the price at the start and the price at the end decide it. The winner gets both stakes less a 3% fee. Same price, both get their money back.
+
+If nobody takes it before it expires, the stake goes back to you without you doing anything.
+
+That's the whole product. Everything else in this repository is there to make those few sentences true and checkable.
+
+## 03 · The life of a stake
+
+| Stage | Who acts | What happens on chain |
+|---|---|---|
+| **Post** | You, in your own wallet | `create_bet_v2` makes a program account for this stake and moves your SOL into it. The expiry you picked is stored in the account. |
+| **Take** | Anyone else, in their wallet | `take_bet` moves the same amount in from the taker. The start time is recorded. Nobody else can take it now. |
+| **Settle** | The settler, a minute after the end | `settle` carries two prices: the one at the start and the one at the end. The program checks the times and pays the winner and the fee in the same transaction. |
+| **Refund (no taker)** | Anyone, after expiry | `refund_expired` sends the stake back to the poster. It can't send it anywhere else. A scheduled job calls it every minute. |
+| **Refund (no result)** | Anyone, 3 days after the end | `refund_timeout` returns both stakes if a result never arrived. |
+
+You can also cancel your own stake any time before someone takes it (`cancel_bet`).
+
+What the poster and taker see along the way: a live chart with the start price marked, a plain "you're ahead" or "you're behind", a countdown, and afterwards a result page with a link to the payout on Solana Explorer.
+
+## 04 · How the CoinGecko API is used
+
+Everything runs on CoinGecko's onchain (GeckoTerminal) data. That's what makes the long tail work: a token that launched today already has pools, a price and 1-minute candles, long before anyone lists it anywhere else.
+
+| What it's for | Endpoint |
+|---|---|
+| Trending tokens on Home and Tokens | `/onchain/networks/solana/trending_pools` |
+| "Most traded" and "All tokens" | `/onchain/networks/solana/pools?sort=h24_tx_count_desc` and `sort=h24_volume_usd_desc` |
+| Pricing a whole favourites list in one call | `/onchain/simple/networks/solana/token_price/{addresses}?include_24hr_price_change=true` |
 | Search any Solana token | `/onchain/search/pools` |
-| Token name, logo and price | `/onchain/networks/{network}/tokens/{address}` |
+| Token name, logo, live price | `/onchain/networks/{network}/tokens/{address}` |
 | Choosing the pool that prices a token | `/onchain/networks/{network}/tokens/{address}/pools?sort=h24_volume_usd_desc` |
-| Charts on the board and bet pages (finished bets use `before_timestamp`) | `/onchain/networks/{network}/pools/{pool}/ohlcv/minute` and `/ohlcv/hour` |
-| Settling a bet: the price when taken and at the end | `/onchain/networks/{network}/pools/{pool}/ohlcv/minute` with `before_timestamp` |
+| Charts on cards and stake pages | `/onchain/networks/{network}/pools/{pool}/ohlcv/minute` and `/ohlcv/hour` |
+| Settling: the price at the start and at the end | `/onchain/networks/{network}/pools/{pool}/ohlcv/minute` with `before_timestamp` |
 
-**Which pool decides the price** (`web/lib/price-pool.js`). A token trades in many pools, and a pool's reported liquidity can be faked. During testing, CoinGecko's top three pools for SOL were MONERO/SOL pairs reporting $1.6 billion of liquidity but trading a few hundred times a day. So the app and the settler use the same rule:
-1. Take the pools where the token is traded against USDC, USDT or SOL, with at least $50,000 of liquidity.
-2. Pick the one with the most trading volume in the last 24 hours. For SOL that's SOL/USDC.
-3. If no pool qualifies, use the token's busiest pool of any kind.
+**Which pool decides the price.** A token trades in many pools, and a pool's reported liquidity can be meaningless. The app and the settler share one rule (`web/lib/price-pool.js`):
 
-**The price at a moment** is the close of the last 1-minute candle that had fully closed by that moment, so no trade made after the bet started (or ended) can count. Quiet tokens can go minutes without a trade, and the last traded price is still the market price. If a pool hasn't traded for 6 hours, there's no fair price: the bet isn't settled and both stakes are refunded.
+1. Keep the pools where the token is the base, quoted in USDC, USDT or SOL, with at least $50,000 of liquidity.
+2. Of those, use the one with the most 24-hour volume.
+3. If none qualifies, fall back to the token's busiest pool of any kind.
 
-All CoinGecko calls go through a server-side proxy (`web/functions/api/cg.js`) that only allows the endpoints above. The API key never reaches the browser. Answers are cached for 30 seconds, so many viewers cost one call per chart.
+**The price at a moment** is the close of the last 1-minute candle that had fully closed by then. A trade that happens after the stake was taken can't leak into its start price. If a pool hasn't traded for 6 hours, there is no fair price, nothing is settled, and the refund path applies.
 
-## How Solana is used
+**Where the key lives.** Every CoinGecko call goes through a small proxy (`web/functions/api/cg.js`) with an allow-list of exactly these endpoints. The API key is a Cloudflare secret and never reaches a browser. Answers are cached for 30 seconds, so a hundred people watching one chart cost one call.
 
-- **A Solana program holds the money.** `boardman_pools` (Anchor) creates one account per bet. The poster's stake goes in when they post, and the taker's stake goes in when they take. Nobody, including Boardman, can withdraw it, except as the rules below allow.
-- **People sign with their own wallet.** Posting, taking and cancelling are transactions the player signs in Phantom, Solflare or Backpack. The app never holds a key.
-- **Settlement is on chain.** The settler signs one `settle` transaction carrying the start and end prices. In that same transaction the program checks the times, then pays the winner and the 3% fee, or refunds both if the prices are equal. Every payout can be checked on Solana Explorer. One real example: [this settle transaction](https://explorer.solana.com/tx/3nLijcbGmuJ9ZQfQNffbz9o8o3mNtFCGXN2x1kZ1mGT5gQxzqzwMrwv5Z6NwkKfiNW3Yr969hpRUPk31fhWN8mhy?cluster=devnet).
-- **Safety nets in the program.** If no result arrives within 3 days, anyone can refund both stakes. An untaken bet can't be taken after its expiry (chosen by the poster: 1 hour to 3 days, 24 hours by default). Then `refund_expired` sends the stake back to the poster, and only to the poster; the every-minute job calls it automatically. The poster can also cancel at any time before the bet is taken.
-- **Devnet for now.** Test SOL has no value. The app's built-in faucet gives new wallets 0.3 test SOL.
+**Attribution.** CoinGecko's logo and "Powered by CoinGecko API", linked to CoinGecko, sit directly under every list and chart that shows their data, following their [attribution guide](https://brand.coingecko.com/resources/attribution-guide).
 
-## How a bet works
+## 05 · How Solana is used
 
-1. **Post:** a token, Up or Down, a stake (0.01 to 2 SOL) and 15 minutes, 1 hour or 1 day. Your stake goes into the bet's own program account. You choose how long it stays open (24 hours by default). You can cancel any time until someone takes it; if nobody does, your stake comes back automatically.
-2. **Take:** anyone else puts in the same stake on the other side. The bet is now locked to the two of you, and the clock starts.
-3. **Settle:** a minute after the end, the settler reads CoinGecko's price at the start and the end and posts both. The program checks the times and pays the winner both stakes less a 3% fee, in the same transaction. Nobody can supply their own price: the settle endpoint takes only a bet address.
-4. **Same price, or no result:** if the start and end prices are equal, or no result arrives within 3 days, both stakes are refunded with no fee.
+The money never sits with Boardman. It sits in a program, `boardman_pools` (Anchor 0.32, built for sBPF v3), at [`8nFTfjMgbtG95ziZy9PNci7NkxeNdUnY6osQtxJMbq5A`](https://explorer.solana.com/address/8nFTfjMgbtG95ziZy9PNci7NkxeNdUnY6osQtxJMbq5A?cluster=devnet) on devnet.
 
-Tested end to end on devnet: bets on POPCAT, BONK, BROK and others paid out on their own within about 2 minutes of ending, with the 3% fee reaching the treasury each time.
+Each stake is its own program account, addressed by its number. Players sign everything that touches their own money in their own wallet: Phantom, Solflare or Backpack. The app never holds a player's key.
 
-## Safety rules in the program (`program/src/lib.rs`)
+| Instruction | Signed by | What it can do |
+|---|---|---|
+| `create_bet` / `create_bet_v2` | The poster | Open a stake and move the poster's SOL in. v2 takes the expiry. |
+| `take_bet` | The taker | Move the same amount in, start the clock. Not your own stake, not twice. |
+| `cancel_bet` | The poster | Before it's taken: stake back to the poster. |
+| `settle` | The resolver key | Once, after the end: post two prices. The program decides the winner. |
+| `refund_expired` | Anyone | After expiry, untaken: stake back to the poster only. |
+| `refund_timeout` | Anyone | 3 days after the end with no result: both stakes back. |
 
-- A stake can only go to that bet's winner, back to its two players, or the fee fixed when the bet was posted (5% at most; 3% is set).
-- The resolver key can only post two prices, once, after time is up. It can't choose the winner or send money anywhere else.
-- You can't take your own bet, and a taken bet can't be taken again.
-- Test-network caps: 0.01 to 2 SOL per stake.
+The rules I care most about are in the program, not in the app:
 
-## Architecture
+- A stake can only ever go to its winner, back to its own two players, or to the fee account fixed when it was posted (at most 5%; 3% is set).
+- The resolver key can post two prices for a finished stake, once. It can't pick the winner, change the fee, or send money anywhere.
+- Nobody can pass their own prices to the settle endpoint. It takes only a stake's address and looks the prices up itself.
+
+## 06 · Architecture
+
+```mermaid
+flowchart LR
+  P[Player's wallet] -->|sign: post, take, cancel| S[(boardman_pools program<br/>Solana devnet)]
+  B[Browser<br/>React + Vite] --> CF[Cloudflare Pages]
+  CF -->|/api/cg allow-listed| CG[CoinGecko onchain API]
+  CR[Cron Worker<br/>every minute] --> D[/api/settle-due/]
+  D -->|prices| CG
+  D -->|settle, refund_expired| S
+  B -->|read stakes| S
+```
+
+| Piece | Where | Job |
+|---|---|---|
+| App | `web/src` on Cloudflare Pages | Board, tokens, charts, posting and taking, My bets, Settings |
+| CoinGecko proxy | `web/functions/api/cg.js` | Allow-list, server-side key, 30 s cache |
+| Settler | `web/functions/api/settle-due.js`, `web/server/settle.js` | Settles finished stakes, refunds expired ones |
+| Cron | `web/cron` (Cloudflare Worker) | Calls the settler every minute |
+| Faucet | `web/functions/api/drip.js` | 0.3 test SOL for new wallets, limited per wallet and IP |
+| Share links | `web/functions/b/[addr].js` | A preview card when a stake is shared |
+
+There is no database. The board, your stakes, your history and your activity are all read from the program's accounts.
+
+## 07 · Engineering decisions
+
+**1. Don't trust the top pool.** The first time I priced SOL, CoinGecko's top pools for it were MONERO/SOL pairs claiming $1.6 billion of liquidity. They traded a few hundred times a day. SOL/USDC traded around 73,000 times. A settlement price from a pool like that is a price anyone could nudge. That's where the base-token, quote-currency and volume rule in chapter 04 came from.
+
+**2. Only closed minutes count.** On an early SKYNET test, the start price on the page moved a few seconds after the stake was taken, because the minute it fell in hadn't closed. The page said "you're ahead" and the result went the other way. Now the app and the settler both use the last *closed* 1-minute candle, so what you see live is exactly what will settle.
+
+**3. Quiet tokens still have a price.** A POPCAT stake didn't settle because nobody traded it in the five minutes around the end, and I had a five-minute freshness cap. On a long-tail token, minutes without a trade are normal, and the last traded price is the market. The cap is now 6 hours.
+
+**4. Finished charts were flat lines.** History showed every past stake as a straight line from start to end. CoinGecko returns the newest candles, so a stake that ended this morning had none of its own minutes in the answer. Charts for finished stakes now ask for their own window with `before_timestamp`.
+
+**5. "Switch to Devnet" was usually a lie.** Posting sometimes failed with a message telling people their wallet was on the wrong network. It wasn't. The public devnet RPC is load-balanced, and the node checking the transaction could be a few seconds behind the one that gave us the blockhash. Signed transactions now get re-sent once when that happens, and every other error shows its real reason.
+
+**6. Expiry needed a program upgrade, and Playground's build was refused.** Letting posters choose how long a stake stays open meant a new instruction and a refund path. The build from Solana Playground came out in an older bytecode format, and devnet rejected it (`Detected sbpf_version required by the executable which are not enabled`). I built it with Agave 4.3.2 and `cargo-build-sbf --arch v3` instead, tested it on a local validator, and upgraded the live program. A 24-hour stake still uses the old instruction, so the site kept working through the upgrade.
+
+**7. Lists only show tokens worth staking on.** The raw "most traded" list on Solana is full of very thin tokens, copycats sharing a name, and dollar-pegged coins. Most traded and All now keep tokens with at least $50,000 in their pool, drop $1 coins, and show one row per name. Search still finds anything.
+
+**8. The money logic lives in the program.** It would be easy to let the settler work out the winner and send a transfer. Instead, the settler can only post two prices and the program does the rest. If the settler's key leaked, the worst it could do is post a wrong price for a finished stake, and every one of those is public on Explorer.
+
+## 08 · Built for the hackathon
+
+Boardman existed before December as a one-on-one staking app for events, on Base. Pools is a new product. Nothing in this repository existed before 1 December 2026. I started it on 14 December for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (CoinGecko API x Superteam), Consumer Apps track.
+
+Built in that time:
+
+- the Solana program, its upgrade to add chosen expiry and automatic refunds, and the settler that runs every minute;
+- the web app for phone and desktop: Home, Tokens (search, all, trending, most traded, favourites), stake pages with zoomable line and candle charts, My bets (active, history, activity), Settings, a five-step walkthrough, alerts and share links;
+- the pricing rule and the CoinGecko proxy;
+- trust signals in the UI: verified tokens, a "Lookalike" warning on copycats, a low-liquidity warning, and no staking on tokens without a CoinGecko price;
+- a test-SOL faucet, so anyone can try it without hunting for devnet SOL.
+
+Reused from Boardman: the brand, the design system and the copy rules.
+
+## 09 · Repository map
 
 ```
-Browser (React + Vite) ──> Cloudflare Pages
-                            ├─ /api/cg          CoinGecko proxy (allow-list, key on the server, 30 s cache)
-                            ├─ /api/settle       settle one bet (anyone can call; it takes only a bet address)
-                            ├─ /api/settle-due   settle every finished bet and refund expired ones (needs the cron key)
-                            ├─ /api/drip         test-SOL faucet (limits per wallet and per IP)
-                            └─ /b/<bet>          share link with a preview card
-Cron Worker (every minute) ──> /api/settle-due
-Settler ──> Solana devnet program (pays out in the same transaction)
+program/            the Anchor program, boardman_pools
+web/src/            the app: App.tsx, cg.ts (CoinGecko), chain.ts (Solana), demo.ts
+web/lib/            shared by app and server: instructions, the pool rule
+web/functions/      Cloudflare Pages functions: proxy, settle, settle-due, faucet, share links
+web/server/         settlement and CoinGecko helpers
+web/cron/           the every-minute Worker
+web/scripts/        devnet helpers: resolver and faucet keys, seeding the board
+docs/               the screenshots above
 ```
 
-## Repository layout
+## 10 · Run it yourself
 
-- `program/`: the Anchor program, `boardman_pools`.
-- `web/src/`: the app (`App.tsx`, `cg.ts` for CoinGecko, `chain.ts` for Solana).
-- `web/lib/`: code shared by the app and the server (instruction building, the pool rule).
-- `web/functions/`: Cloudflare Pages functions (the proxy, settling, the faucet, share links).
-- `web/server/`: settlement and CoinGecko helpers used by the functions.
-- `web/cron/`: the every-minute Worker.
-- `web/scripts/`: devnet helpers (make the resolver and faucet keys, seed the board).
+The fastest way to judge it is the live app. To try it there:
 
-## Run it yourself
+1. In Phantom: Settings → Developer Settings → Testnet Mode on → **Solana Devnet**. Solflare and Backpack work too.
+2. Open [boardman-pools.pages.dev](https://boardman-pools.pages.dev) and connect.
+3. Tap **Get free test SOL**.
+4. Take a stake from the board, or post your own.
 
-The quickest way to judge it is the live app above. To run your own copy:
+To run your own copy:
 
-```
+```bash
 cd web
 npm install
-cp .env.example .env              # the program address (already filled in)
-cp .dev.vars.example .dev.vars    # add your own CoinGecko API key here
+cp .env.example .env              # the program address, already filled in
+cp .dev.vars.example .dev.vars    # put your own CoinGecko API key here
 npm run local                     # builds, then serves the app and its API on http://localhost:8788
 ```
 
-- **Without a resolver key,** the app runs fully (board, charts, posting and taking with your wallet), but it won't pay out finished bets. Payouts on the live site are made by the real settler.
-- **Never commit real keys.** `.env`, `.dev.vars` and every key file are ignored by git. Only the `.example` files, which hold placeholders, are in the repo.
+Without a resolver key the app runs fully (board, charts, posting and taking with your wallet), but it won't pay out finished stakes. On the live site that's done by the real settler.
 
-Deploying to Cloudflare Pages uses `npm run deploy:cf`. Secrets are set with `wrangler pages secret put`, never in the repo:
-- `COINGECKO_API_KEY`
-- `RESOLVER_SECRET`, a devnet keypair: make one with `npm run resolver:new`
-- `SOLANA_RPC`, a devnet RPC URL
-- `CRON_KEY`
-- `FAUCET_SECRET`, made with `npm run faucet:new`
+Deploying to Cloudflare Pages is `npm run deploy:cf`. Secrets go in with `wrangler pages secret put`, never in the repo:
 
-Plain settings in `wrangler.toml`: `PROGRAM_ID`, and `COINGECKO_PRO=1` for a paid CoinGecko plan.
+| Secret | What it is |
+|---|---|
+| `COINGECKO_API_KEY` | Your CoinGecko API key |
+| `RESOLVER_SECRET` | A devnet keypair for the settler: `npm run resolver:new` |
+| `SOLANA_RPC` | A devnet RPC URL |
+| `CRON_KEY` | Shared with the cron Worker |
+| `FAUCET_SECRET` | The faucet's keypair: `npm run faucet:new` |
 
-The program builds with Anchor 0.32 and Agave 4.3 (`cargo-build-sbf --arch v3`).
+`.env`, `.dev.vars` and every key file are ignored by git. Only the `.example` files, with placeholders, are committed.
 
-## Status and next steps
+The program builds with Anchor 0.32 and Agave 4.3: `cargo-build-sbf --arch v3`.
 
-A working test-network product. Next:
-- live charts over CoinGecko's WebSocket (onchain trades and 1-minute candles), through a small relay that keeps the API key on the server;
-- lock the price pool when a bet is taken;
-- settle on an average of the final minutes, so a last-second pump can't decide a bet;
-- protect the resolver key with a multisig and a time delay.
+## 11 · What works today
 
-Real money would need an external audit, a second price source alongside CoinGecko, and licensing in each country it opens in. 18+ only.
+**Seen on chain (devnet):**
+
+| What | Proof |
+|---|---|
+| A stake settled automatically: winner +0.194 SOL, fee +0.006 SOL | [`3nLijcbG…8mhy`](https://explorer.solana.com/tx/3nLijcbGmuJ9ZQfQNffbz9o8o3mNtFCGXN2x1kZ1mGT5gQxzqzwMrwv5Z6NwkKfiNW3Yr969hpRUPk31fhWN8mhy?cluster=devnet) |
+| BONK, 15 minutes: Up won by 0.63%, paid in one transaction | [`58M9wrxR…Z7R5p`](https://explorer.solana.com/tx/58M9wrxRkamSqePGCctfHuAUMjcHxFZPNEZ1bHfgKHHxG9igTxbgJbgqKgpqKkv6LW2KvUt1Wvny6tUD7XWZ7R5p?cluster=devnet) |
+| Stakes on POPCAT, BONK, BROK, SKYNET and others | All settled within about 2 minutes of ending, 3% fee every time |
+| Posting with a 1-hour and a 3-day expiry | Live stakes on the program since the upgrade |
+
+**Built and tested, not yet seen on its own on chain:** the automatic refund of an expired stake. `refund_expired` passed on a local validator, and on devnet it correctly refuses a stake that hasn't expired yet. The first live one is due today.
+
+**Deliberately not here:** mainnet, real money, and a second price source. This is a devnet product. Test SOL has no value.
+
+**Next:**
+
+- live charts over CoinGecko's WebSocket (onchain trades and 1-minute candles), through a relay that keeps the key on the server;
+- locking the pricing pool into the stake when it's taken;
+- settling on an average of the last minutes, so a last-second pump can't decide a stake;
+- the resolver key behind a multisig with a time delay.
+
+Real money would need an external audit, a second price source next to CoinGecko, and a licence in every country it opens in. 18+ only.
+
+<a id="demo"></a>
+**Demo video:** _link added after upload_
+
+---
+
+**Boardman Pools** · built for [Long Tail](https://superteam.fun/earn/hackathon/long-tail) · [Back to top](#boardman-pools)

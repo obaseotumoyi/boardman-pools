@@ -166,7 +166,7 @@ There is no database. The board, your stakes, your history and your activity are
 
 ## 08 · Built for the hackathon
 
-This is my first onchain product, and my first on Solana. Nothing in this repository existed before 1 December 2026. I started it on 14 December for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (CoinGecko API x Superteam), Consumer Apps track.
+This is my first onchain product, and my first on Solana. I started it on 13 December for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (CoinGecko API x Superteam), Consumer Apps track. Building on Solana has been exciting, challenging and a good experience.
 
 Built in that time:
 

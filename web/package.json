@@ -1,0 +1,33 @@
+{
+  "name": "boardman-pools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "deploy": "npx --yes vercel@latest --prod",
+    "resolver:new": "node scripts/new-resolver.mjs",
+    "deploy:cf": "VITE_PROGRAM_ID=8nFTfjMgbtG95ziZy9PNci7NkxeNdUnY6osQtxJMbq5A npm run build && npx --yes wrangler@4 pages deploy",
+    "faucet:new": "node scripts/new-faucet.mjs",
+    "seed:new": "node scripts/seed.mjs new",
+    "seed": "node scripts/seed.mjs",
+    "seed:fund": "node scripts/fund-seed.mjs"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.95.4",
+    "bs58": "^4.0.1",
+    "buffer": "^6.0.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11",
+    "vite-plugin-singlefile": "^2.0.3"
+  }
+}

@@ -1,0 +1,11 @@
+# Scheduled job: once a minute, ask the Pools site to settle every bet whose time is up.
+# Secret CRON_KEY (same value as on the Pages project) is set with `wrangler secret put CRON_KEY`.
+name = "boardman-pools-cron"
+main = "index.js"
+compatibility_date = "2025-09-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+SITE = "https://boardman-pools.pages.dev"

@@ -1,0 +1,10 @@
+# Cloudflare Pages: static site from dist/ plus the functions/ folder (/api/cg, /api/settle).
+# Secrets (RESOLVER_SECRET, COINGECKO_API_KEY) are set with `wrangler pages secret put`, never here.
+name = "boardman-pools"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+PROGRAM_ID = "8nFTfjMgbtG95ziZy9PNci7NkxeNdUnY6osQtxJMbq5A"
+COINGECKO_PRO = "1"

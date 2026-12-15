@@ -1,0 +1,12 @@
+.env
+.env.local
+.env.*.local
+node_modules
+dist
+.resolver.json
+dist-demo
+.dev.vars
+.wrangler
+.faucet.json
+.cron-key
+.seed.json

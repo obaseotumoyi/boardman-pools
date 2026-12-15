@@ -1,0 +1,20 @@
+# Dependencies and builds
+node_modules/
+dist/
+dist-demo/
+program/target/
+*.so
+.wrangler/
+.vercel/
+.DS_Store
+
+# Secrets and keys: never commit these
+.env
+.env.*
+.dev.vars
+*.keypair.json
+.resolver.json
+.faucet.json
+.seed.json
+.cron-key
+id.json

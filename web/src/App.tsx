@@ -1155,7 +1155,7 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
   const nowX = started && !settled && tNow < b.endTs ? X(tNow) : W;
   // Time ticks: every 5 min (15 min bets), 15 min (1 hour), 6 hours (1 day and the 24 h view).
   const span = x1 - x0, step = span <= 1800 ? 300 : span <= 7200 ? 900 : span <= 86400 ? 6 * 3600 : 12 * 3600;
-  const ticks: number[] = []; for (let tk = Math.ceil(x0 / step) * step; tk < x1; tk += step) if (tk - x0 > span * 0.12 && x1 - tk > span * 0.15 && (!started || Math.abs(tk - b.matchTs) > step / 2)) ticks.push(tk);
+  const ticks: number[] = []; for (let tk = Math.ceil(x0 / step) * step; tk < x1; tk += step) if (tk - x0 > span * 0.18 && x1 - tk > span * 0.25 && (!started || Math.abs(tk - b.matchTs) > step / 2)) ticks.push(tk);
   const cw = Math.max(2, Math.min(14, (W / Math.max(1, started ? span / (span > 7200 ? 900 : 60) : candles.length)) * 0.6));
   const h = hover !== null ? pts[Math.min(hover, pts.length - 1)] : null;
   const hx = h ? X(h[0]) : 0, hy = h ? Y(h[1]) : 0;
@@ -1208,7 +1208,12 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
               })}
           {h && <line x1={hx} x2={hx} y1="0" y2={H} className="chart-cross" vectorEffect="non-scaling-stroke" />}
         </svg>
-        {started && <span className="chart-tag chart-start num" style={{ top: topOf(yb), left: `calc(${pctOf(startX)} + 4px)` }} aria-hidden="true">Start {fmtUsd(base)}</span>}
+        {started && (() => {
+          // Early in a bet the live price tag sits right after the start line, so put the start tag on
+          // the other side of the line (over the faded run-up) to keep both readable.
+          const before = startX > W * 0.2 && ex - startX < W * 0.35;
+          return <span className="chart-tag chart-start num" style={{ top: topOf(yb), left: before ? `calc(${pctOf(startX)} - 4px)` : `calc(${pctOf(startX)} + 4px)`, transform: before ? "translate(-100%, -50%)" : undefined }} aria-hidden="true">Start {fmtUsd(base)}</span>;
+        })()}
         {!h && mode === "line" && <span className={`chart-dot${started && !settled && tNow < b.endTs ? " pulse" : ""}`} style={{ left: pctOf(ex), top: topOf(ey) }} aria-hidden="true" />}
         {!h && <span className={`chart-tag chart-now num${ex > W * 0.7 ? " flip" : ""}`} style={{ top: topOf(ey), left: pctOf(ex) }} aria-hidden="true">{fmtUsd(last)}</span>}
         {h && <span className="chart-dot" style={{ left: pctOf(hx), top: topOf(hy) }} aria-hidden="true" />}

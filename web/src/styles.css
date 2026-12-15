@@ -438,3 +438,10 @@ a.mono { display: inline-block; padding: 3px 0; min-height: 24px; }
 .chart-axis .start-tick { font-weight: 600; color: var(--ink-2); }
 .cg-credit { font-weight: 600; color: var(--ink-2); }
 .cdl-pre { opacity: 0.45; }
+.cg-credit a { color: inherit; }
+.cg-credit.near { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-3); text-align: right; }
+.cg-credit.near a { color: var(--ink-3); text-decoration-color: currentColor; display: inline-block; padding: 4px 0; }
+.chart-credit { margin-top: 2px; }
+.cg-credit a { display: inline-flex; align-items: center; gap: 6px; }
+.cg-mark { width: 16px; height: 16px; border-radius: 50%; flex: none; }
+.cg-credit.near a, .cg-credit a { display: inline-flex; align-items: center; gap: 6px; }

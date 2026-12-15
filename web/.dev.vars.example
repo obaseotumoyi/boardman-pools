@@ -1,0 +1,12 @@
+# Copy to .dev.vars for `npm run local`. Never commit .dev.vars.
+# Your own CoinGecko API key. With a free Demo key keep COINGECKO_PRO=0; with a paid key use 1.
+COINGECKO_API_KEY=your-coingecko-api-key
+COINGECKO_PRO=0
+# Any Solana devnet RPC URL.
+SOLANA_RPC=https://api.devnet.solana.com
+# Optional: only needed to pay out finished bets (a devnet keypair as a JSON array, from `npm run resolver:new`).
+RESOLVER_SECRET=
+# Optional: protects /api/settle-due. Any random string.
+CRON_KEY=change-me
+# Optional: the faucet wallet (devnet keypair JSON array, from `npm run faucet:new`).
+FAUCET_SECRET=

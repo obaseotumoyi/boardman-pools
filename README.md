@@ -7,7 +7,13 @@ Boardman Pools is one-on-one betting on short market moves, on Solana. You post 
 - **Live app (Solana devnet):** https://boardman-pools.pages.dev
 - **Program:** [`8nFTfjMgbtG95ziZy9PNci7NkxeNdUnY6osQtxJMbq5A`](https://explorer.solana.com/address/8nFTfjMgbtG95ziZy9PNci7NkxeNdUnY6osQtxJMbq5A?cluster=devnet) on Solana devnet
 - **Hackathon:** Long Tail (CoinGecko API x Superteam), Consumer Apps track
-- Data by [CoinGecko API](https://www.coingecko.com/en/api)
+- Powered by [CoinGecko API](https://www.coingecko.com/en/api?utm_source=boardman-pools&utm_medium=referral)
+
+| The board | A live bet |
+|---|---|
+| ![Open bets with each token's price move](docs/board.jpg) | ![A live 15-minute bet](docs/bet-live.jpg) |
+| **Paid automatically** | **The payout on Solana** |
+| ![The result page](docs/bet-result.jpg) | ![The settle transaction on Solana Explorer](docs/payout-explorer.jpg) |
 
 ## Try it in 2 minutes
 
@@ -16,9 +22,9 @@ Boardman Pools is one-on-one betting on short market moves, on Solana. You post 
 3. Tap **Get free test SOL**: the app's own faucet sends 0.3 test SOL to new wallets.
 4. Take an open bet from the board, or post your own. Your bet page shows a live price chart, how far ahead or behind you are, and a countdown. When time is up, you're paid automatically, usually within 2 minutes.
 
-## What's new (built from 14 Dec 2026)
+## What we built during the hackathon (from 14 Dec 2026)
 
-Boardman already existed as a peer-to-peer sports betting app on Base (EVM). Everything here is new for this hackathon:
+Boardman already existed as a peer-to-peer sports betting app on Base (EVM). Pools is a separate product, and everything in this repository was built for this hackathon, from 14 Dec:
 
 - **A Solana program,** `boardman_pools` (Anchor 0.32, built for sBPF v3). Each bet's stakes are held in its own program account.
 - **Automatic settlement:** a scheduled Cloudflare Worker runs every minute. It reads CoinGecko's 1-minute onchain prices for the start and end of every finished bet, and posts them on chain. The program pays the winner in the same transaction.
@@ -55,9 +61,17 @@ Everything runs on CoinGecko's onchain (GeckoTerminal) data, which is why long-t
 2. Pick the one with the most trading volume in the last 24 hours. For SOL that's SOL/USDC.
 3. If no pool qualifies, use the token's busiest pool of any kind.
 
-**The price at a moment** is the close of the last 1-minute candle at or before that moment. Quiet tokens can go minutes without a trade, and the last traded price is still the market price. If a pool hasn't traded for 6 hours, there's no fair price: the bet isn't settled and both stakes are refunded.
+**The price at a moment** is the close of the last 1-minute candle that had fully closed by that moment, so no trade made after the bet started (or ended) can count. Quiet tokens can go minutes without a trade, and the last traded price is still the market price. If a pool hasn't traded for 6 hours, there's no fair price: the bet isn't settled and both stakes are refunded.
 
 All CoinGecko calls go through a server-side proxy (`web/functions/api/cg.js`) that only allows the endpoints above. The API key never reaches the browser. Answers are cached for 30 seconds, so many viewers cost one call per chart.
+
+## How Solana is used
+
+- **A Solana program holds the money.** `boardman_pools` (Anchor) creates one account per bet. The poster's stake goes in when they post, and the taker's stake goes in when they take. Nobody, including Boardman, can withdraw it, except as the rules below allow.
+- **People sign with their own wallet.** Posting, taking and cancelling are transactions the player signs in Phantom, Solflare or Backpack. The app never holds a key.
+- **Settlement is on chain.** The settler signs one `settle` transaction carrying the start and end prices. In that same transaction the program checks the times, then pays the winner and the 3% fee, or refunds both if the prices are equal. Every payout can be checked on Solana Explorer. One real example: [this settle transaction](https://explorer.solana.com/tx/3nLijcbGmuJ9ZQfQNffbz9o8o3mNtFCGXN2x1kZ1mGT5gQxzqzwMrwv5Z6NwkKfiNW3Yr969hpRUPk31fhWN8mhy?cluster=devnet).
+- **Safety nets in the program.** If no result arrives within 3 days, anyone can refund both stakes. An untaken bet can't be taken after 24 hours, and its poster can cancel it.
+- **Devnet for now.** Test SOL has no value. The app's built-in faucet gives new wallets 0.3 test SOL.
 
 ## How a bet works
 
@@ -100,19 +114,25 @@ Settler ──> Solana devnet program (pays out in the same transaction)
 
 ## Run it yourself
 
+The quickest way to judge it is the live app above. To run your own copy:
+
 ```
 cd web
 npm install
-npm run dev                      # the app, with VITE_PROGRAM_ID set
-npm run deploy:cf                # build and deploy to Cloudflare Pages
+cp .env.example .env              # the program address (already filled in)
+cp .dev.vars.example .dev.vars    # add your own CoinGecko API key here
+npm run local                     # builds, then serves the app and its API on http://localhost:8788
 ```
 
-Cloudflare secrets (set with `wrangler pages secret put`, never in the repo):
+- **Without a resolver key,** the app runs fully (board, charts, posting and taking with your wallet), but it won't pay out finished bets. Payouts on the live site are made by the real settler.
+- **Never commit real keys.** `.env`, `.dev.vars` and every key file are ignored by git. Only the `.example` files, which hold placeholders, are in the repo.
+
+Deploying to Cloudflare Pages uses `npm run deploy:cf`. Secrets are set with `wrangler pages secret put`, never in the repo:
 - `COINGECKO_API_KEY`
 - `RESOLVER_SECRET`, a devnet keypair: make one with `npm run resolver:new`
 - `SOLANA_RPC`, a devnet RPC URL
 - `CRON_KEY`
-- `FAUCET_SECRET`, make one with `npm run faucet:new`
+- `FAUCET_SECRET`, made with `npm run faucet:new`
 
 Plain settings in `wrangler.toml`: `PROGRAM_ID`, and `COINGECKO_PRO=1` for a paid CoinGecko plan.
 

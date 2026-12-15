@@ -13,7 +13,8 @@
     "faucet:new": "node scripts/new-faucet.mjs",
     "seed:new": "node scripts/seed.mjs new",
     "seed": "node scripts/seed.mjs",
-    "seed:fund": "node scripts/fund-seed.mjs"
+    "seed:fund": "node scripts/fund-seed.mjs",
+    "local": "VITE_PROGRAM_ID=8nFTfjMgbtG95ziZy9PNci7NkxeNdUnY6osQtxJMbq5A npm run build && npx --yes wrangler@4 pages dev dist"
   },
   "dependencies": {
     "@solana/web3.js": "^1.95.4",

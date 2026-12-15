@@ -9,7 +9,7 @@ import { cg, json } from "./cg.js";
 import { pickPool, poolsPath } from "../lib/price-pool.js";
 import { BET_DISC, configPda, decodeBet, decodeConfig, ixSettle, PRICE_SCALE, STATUS, TIMEOUT } from "../lib/pools.js";
 
-/** The token's price at ts: the close of the last 1-minute candle that started at or before ts.
+/** The token's price at ts: the close of the last 1-minute candle that had fully closed by ts.
  *  CoinGecko only has candles for minutes with trades, so on a quiet token the last trade can be
  *  several minutes old; that last traded price is still the market price at ts. If the pool
  *  hasn't traded for 6 hours there's no fair price, so we return null and the bet is refunded
@@ -19,7 +19,8 @@ async function priceAt(env, network, pool, address, ts) {
   const r = await cg(env, `onchain/networks/${network}/pools/${pool}/ohlcv/minute?aggregate=1&limit=10&before_timestamp=${ts + 1}&token=${address}`);
   const list = r.body?.data?.attributes?.ohlcv_list || [];
   let best = null;
-  for (const c of list) if (c[0] <= ts && ts - c[0] <= MAX_STALE && (!best || c[0] > best[0])) best = c;
+  // Only minutes that had fully closed by ts, so no trade made after the moment can count.
+  for (const c of list) if (c[0] + 60 <= ts && ts - c[0] <= MAX_STALE && (!best || c[0] > best[0])) best = c;
   return best ? Number(best[4]) : null;
 }
 

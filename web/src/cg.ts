@@ -167,10 +167,10 @@ export async function betSeries(t: Token, fromTs: number, toTs: number): Promise
   const j = await get(`onchain/networks/${network}/pools/${t.pool}/ohlcv/minute?aggregate=${agg}&limit=${limit}&token=${address}`, 25_000);
   const list: number[][] = j.data?.attributes?.ohlcv_list || [];
   const sorted = [...list].sort((a, b) => a[0] - b[0]);
-  // Start from the last trade at or before fromTs, the same rule the settler uses for the start
-  // price. Quiet tokens can go minutes without a trade, so that candle may be older than fromTs.
+  // Start from the last candle that had fully closed by fromTs, the same rule the settler uses for
+  // the start price. Quiet tokens can go minutes without a trade, so that candle may be older than fromTs.
   let seed = -1;
-  for (let i = 0; i < sorted.length; i++) if (sorted[i][0] <= fromTs) seed = i;
+  for (let i = 0; i < sorted.length; i++) if (sorted[i][0] + step <= fromTs) seed = i;
   const kept = sorted.filter((c, i) => (seed >= 0 ? i >= seed : c[0] >= fromTs - step) && c[0] <= toTs);
   return kept.map((c, i) => [i === 0 && seed >= 0 ? Math.max(c[0], fromTs - step) : c[0], Number(c[4]), Number(c[1]), Number(c[2]), Number(c[3])] as Candle);
 }

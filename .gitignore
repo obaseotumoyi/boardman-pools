@@ -18,3 +18,7 @@ program/target/
 .seed.json
 .cron-key
 id.json
+
+# Example files with placeholders are safe to commit
+!.env.example
+!.dev.vars.example

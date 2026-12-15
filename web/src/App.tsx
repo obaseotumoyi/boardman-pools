@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import cgMark from "./assets/coingecko-mark.png";
 import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import {
   airdrop, balanceOf, EXPLORER, fetchResult, findWallets, getBet, getBets, getConfig, phantomBrowseLink, plainError,
@@ -253,7 +254,7 @@ export default function App() {
           {route === "/" && phone && <h1 className="hero-phone">Up or down? Take someone on.</h1>}
           {route === "/" && !phone && (
             <div className="hero">
-              <p className="caption">One on one · any token · data by CoinGecko API</p>
+              <p className="caption">One on one · any token · powered by CoinGecko API</p>
               <h1 className="t-display">Up or down? Take someone on.</h1>
               <p className="ink-2">Call any token up or down for 15 minutes, an hour or a day. Someone takes the other side for the same stake. When time's up, CoinGecko's price decides and the winner takes both stakes.</p>
             </div>
@@ -262,7 +263,7 @@ export default function App() {
       </div>
       <main className={`wrap lift${phone ? " has-nav" : ""}${phone && route !== "/" ? " flat" : ""}`}>{!PROGRAM_ID ? <div className="card">The program address isn't set yet.</div> : page}</main>
       <footer className={`wrap foot${phone ? " has-nav" : ""}`}>
-        <p className="cg-credit">Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">CoinGecko API<span className="sr-only"> (opens in a new tab)</span></a></p>
+        <CgCredit />
         <p><strong>18+ only.</strong> Only bet what you can afford to lose. Pools runs on Solana's test network: test SOL has no value.</p>
         <nav aria-label="Help and rules" className="row wrap-row"><a href="#/help">Help</a><a href="#/help">How results are decided</a><a href="#/help">Terms</a></nav>
       </footer>
@@ -416,6 +417,7 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
       {phone
         ? <div className="stack-8">{open.map((b) => <OpenRow key={b.address} b={b} me={me} />)}</div>
         : <div className="grid-cards">{open.map((b) => <OpenCard key={b.address} b={b} me={me} />)}</div>}
+      {bets && open.length > 0 && <CgCredit className="near" />}
     </section>
   );
   const settledBlock = (
@@ -444,6 +446,7 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
       <div className="row head-i"><h2 id="trend" className="t2">{phone ? "Trending on Solana" : "Trending on Solana right now"}</h2><InfoTip id="trend" label="Trending on Solana">The long tail: tokens people are trading today, from CoinGecko's onchain data.</InfoTip></div>
       {!trend && <div className="stack-8">{[0, 1, 2].map((i) => <div key={i} className="sk" style={{ height: 64 }} />)}</div>}
       {trend && <div className={phone ? "stack-8" : "grid-cards"}>{trend.map((t) => <TokenRow key={t.coinId} t={t} />)}</div>}
+      {trend && <CgCredit className="near" />}
     </section>
   );
   const howBlock = <HowItWorks phone={false} />;
@@ -513,6 +516,12 @@ function Home({ wallet, view = "/", phone }: { wallet: Wallet; view?: string; ph
 // When the person last touched, clicked or scrolled; info tips wait for a quiet moment before opening.
 let lastInput = 0;
 if (typeof window !== "undefined") for (const ev of ["pointerdown", "touchstart", "wheel", "scroll", "keydown"]) window.addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true, capture: true });
+
+/** CoinGecko's required credit, placed next to the data it covers (CoinGecko attribution guide). */
+const CG_URL = "https://www.coingecko.com/en/api?utm_source=boardman-pools&utm_medium=referral";
+function CgCredit({ className = "" }: { className?: string }) {
+  return <p className={`cg-credit ${className}`}><a href={CG_URL} target="_blank" rel="noopener noreferrer"><img src={cgMark} alt="" width="16" height="16" className="cg-mark" />Powered by CoinGecko API<span className="sr-only"> (opens in a new tab)</span></a></p>;
+}
 
 /** "i" button that explains a section. Shows once by itself when the section scrolls into view, then hides; tap to show again. */
 function InfoTip({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
@@ -1029,14 +1038,13 @@ function NewBet({ coinId, wallet, toast }: { coinId: string; wallet: Wallet; toa
           <div className="chips four" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>{LENGTHS.map((d) => <button key={d.s} type="button" className="chip" aria-pressed={dur === d.s} onClick={() => setDur(d.s)}>{d.label}</button>)}</div>
         </div>
         <div className="stack-8">
-          <span className="callout" style={{ fontWeight: 600 }}>Your stake</span>
+          <div className="row head-i"><span className="callout" style={{ fontWeight: 600 }}>Your stake</span><InfoTip id="post-terms" label="how a bet pays">If you're right, you get both stakes, less a 3% fee. The clock starts when someone takes your bet. Same price at the end: both stakes are refunded. You can cancel any time before it's taken.</InfoTip></div>
           <div className="chips four">{[0.05, 0.1, 0.25, 0.5].map((v) => <button key={v} type="button" className="chip num" aria-pressed={stake === v} onClick={() => setStake(v)}>{v} SOL</button>)}</div>
         </div>
         <div className="summary callout">
           <div className="row between"><span className="ink-2">The other person stakes</span><strong className="num">{stake} SOL{side ? ` on ${sideName(otherSide(side))}` : ""}</strong></div>
           <div className="row between"><span className="ink-2">If you're right you get</span><strong className="win num">{sol(win)} SOL <span className="sub">(3% fee)</span></strong></div>
           <div className="row between"><span className="ink-2">If you're wrong you lose</span><strong className="num down-t">{stake} SOL</strong></div>
-          <div className="sub">"You get" is both stakes, less a 3% fee. Same price at the end: both refunded. The clock starts when someone takes it. Cancel any time before that.</div>
         </div>
         {wallet.pk && wallet.balance !== null && (
           <p className={`callout num ${short_ ? "down-t" : "ink-2"}`} role={short_ ? "alert" : undefined}>
@@ -1050,7 +1058,7 @@ function NewBet({ coinId, wallet, toast }: { coinId: string; wallet: Wallet; toa
         </button>
       </section>
       <aside className="card stack-8 sticky">
-        <h2 className="hl">Data by CoinGecko API</h2>
+        <h2 className="hl">Powered by CoinGecko API</h2>
         <p className="sub">Every token, from SOL to a coin that launched this morning, settles on CoinGecko's onchain price from its busiest trading pool, minute by minute.</p>
       </aside>
     </div>
@@ -1089,7 +1097,10 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
   if (!series) return <div className="sk chart-sk" role="status"><span className="sr-only">Loading the price chart</span></div>;
   let pts: Candle[] = series.slice();
   // Before the start (faded lead-in) and from the start on.
-  let hist: Candle[] = started ? pts.filter((p) => p[0] < b.matchTs) : [];
+  // Candle length the chart loaded (see betSeries): a candle only counts as "before the start" once
+  // it had fully closed, the same rule the settler uses for the start price.
+  const cstep = b.duration > 3600 ? 900 : 60;
+  let hist: Candle[] = started ? pts.filter((p) => p[0] + cstep <= b.matchTs) : [];
   if (started) {
     const after = pts.filter((p) => p[0] > b.matchTs);
     const s0 = settled ? Number(b.startPrice) / PRICE_SCALE : hist.length ? hist[hist.length - 1][1] : after.length ? after[0][1] : t?.price;
@@ -1098,11 +1109,17 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
     else pts = [[b.matchTs, s0], ...after];
     hist = hist.filter((p) => p[0] >= b.matchTs - b.duration);
   }
-  // Running bet: end the line on the live price so it draws from the first seconds.
-  if (started && !settled && t?.price && isFinite(t.price)) {
+  // Running bet: carry the line on to now. "Ahead" and "behind" must match how the settler will
+  // decide, so once a 1-minute price exists after the start we extend the last closed price; the
+  // token's quoted price is only a stand-in for the first minute, before any candle has closed.
+  if (started && !settled) {
     const ts = Math.min(now(), b.endTs);
-    if (!pts.length) pts = [[b.matchTs, t.price]];
-    if (ts > pts[pts.length - 1][0]) pts.push([ts, t.price]);
+    const closedAfter = pts.length > 1 && pts[pts.length - 1][0] > b.matchTs;
+    const live = closedAfter ? pts[pts.length - 1][1] : t?.price;
+    if (live !== undefined && isFinite(live)) {
+      if (!pts.length) pts = [[b.matchTs, live]];
+      if (ts > pts[pts.length - 1][0]) pts.push([ts, live]);
+    }
   }
   if (pts.length < 2) return <p className="sub chart-empty">{started ? "No trades in this window yet. The chart fills in as CoinGecko publishes prices." : "No price history for this token yet."}</p>;
 
@@ -1229,6 +1246,7 @@ function BetChart({ b, t, mySide }: { b: Bet; t?: Token; mySide: number }) {
         {ticks.map((tk) => <span key={tk} className="mid" style={{ left: pctOf(X(tk)) }}>{clock(tk).replace(/^.*?, /, "")}</span>)}
         <span style={{ right: 0 }}>{started ? (settled ? clock(x1) : `ends ${clock(x1)}`) : "now"}</span>
       </div>
+      <CgCredit className="near chart-credit" />
     </figure>
   );
 }
@@ -1342,12 +1360,11 @@ function BetPage({ address, wallet, toast }: { address: string; wallet: Wallet; 
       <aside className="stack sticky" aria-label="This bet">
         {b.status === STATUS.OPEN && !expired && !iAmCreator && (
           <section className="card stack">
-            <h2 className="t2">Take {sideName(takeSide)}</h2>
+            <div className="row head-i"><h2 className="t2">Take {sideName(takeSide)}</h2><InfoTip id="take-terms" label="how this bet pays">If you're right, you get both stakes, less a 3% fee. The clock starts the moment you take it and runs {mins(b.duration)}. Same price at the end: both stakes are refunded.</InfoTip></div>
             <div className="summary callout">
               <div className="row between"><span className="ink-2">Your stake</span><strong className="num">{sol(b.stake)} SOL</strong></div>
               <div className="row between"><span className="ink-2">If you're right you get</span><strong className="win num">{sol(winnings(b))} SOL</strong></div>
               <div className="row between"><span className="ink-2">If you're wrong you lose</span><strong className="num down-t">{sol(b.stake)} SOL</strong></div>
-              <div className="sub">Both stakes, less a 3% fee taken only from the winnings. The clock starts the moment you take it and runs {mins(b.duration)}. Same price at the end: both refunded.</div>
             </div>
             {wallet.pk && wallet.balance !== null && wallet.balance < Number(b.stake) / 1e9 + 0.01 && <Faucet wallet={wallet} />}
             {!showStickyTake && <button className={`btn btn-main ${takeSide === SIDE.UP ? "btn-up" : "btn-down"}`} onClick={take} aria-busy={busy === "take"} disabled={!!busy}>
@@ -1389,7 +1406,7 @@ function BetPage({ address, wallet, toast }: { address: string; wallet: Wallet; 
             View the payout on Solana Explorer<span className="sr-only"> (opens in a new tab)</span>
           </a>
         )}
-        <p className="sub">Bet <a className="mono" href={EXPLORER("address", address)} target="_blank" rel="noopener noreferrer">{short(address)}<span className="sr-only"> (opens in a new tab)</span></a> on Solana devnet. Data by CoinGecko API.</p>
+        <p className="sub">Bet <a className="mono" href={EXPLORER("address", address)} target="_blank" rel="noopener noreferrer">{short(address)}<span className="sr-only"> (opens in a new tab)</span></a> on Solana devnet. Powered by CoinGecko API.</p>
       </aside>
     </div>
   );

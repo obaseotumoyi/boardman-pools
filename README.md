@@ -9,7 +9,7 @@ Boardman Pools is one-on-one betting on short market moves, on Solana. You post 
 - **Hackathon:** Long Tail (CoinGecko API x Superteam), Consumer Apps track
 - Powered by [CoinGecko API](https://www.coingecko.com/en/api?utm_source=boardman-pools&utm_medium=referral)
 
-| The board | A live bet |
+| The Dashboard | A live bet |
 |---|---|
 | ![Open bets with each token's price move](docs/board.jpg) | ![A live 15-minute bet](docs/bet-live.jpg) |
 | **Paid automatically** | **The payout on Solana** |
@@ -22,9 +22,9 @@ Boardman Pools is one-on-one betting on short market moves, on Solana. You post 
 3. Tap **Get free test SOL**: the app's own faucet sends 0.3 test SOL to new wallets.
 4. Take an open bet from the board, or post your own. Your bet page shows a live price chart, how far ahead or behind you are, and a countdown. When time is up, you're paid automatically, usually within 2 minutes.
 
-## What we built during the hackathon (all of it after 1 Dec 2026)
+## What we built during the hackathon
 
-Boardman already existed as a peer-to-peer sports betting app on Base (EVM). Pools is a separate product. Nothing in this repository existed before 1 Dec: all of it was built for this hackathon, starting on 14 Dec:
+Boardman is a one-on-one staking product and Boardman-Pools allows users and traders to stake against their peers based on market movement of any available token. We built this for the Long Tail Hackathon (Coingecko API x Superteam) on Solana.
 
 - **A Solana program,** `boardman_pools` (Anchor 0.32, built for sBPF v3). Each bet's stakes are held in its own program account.
 - **Automatic settlement:** a scheduled Cloudflare Worker runs every minute. It reads CoinGecko's 1-minute onchain prices for the start and end of every finished bet, and posts them on chain. The program pays the winner in the same transaction.

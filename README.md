@@ -40,7 +40,7 @@ Powered by [CoinGecko API](https://www.coingecko.com/en/api?utm_source=boardman-
 
 Boardman is a one-on-one staking product. Two people disagree about an outcome, both put money down, the stakes wait in escrow, and the winner is paid automatically when the result is known. No house setting odds, no pool of strangers. You against one other person, on terms you both saw before you agreed.
 
-The first version of Boardman was built around sports and events. The question I kept getting from traders was simpler: *can I do this on a price?* Not a prediction market with order books and liquidity providers. Just me saying BONK is going down in the next hour, and somebody who thinks otherwise putting the same amount against me.
+Boardman started as an idea for sports and events. Then I asked a simpler question: *can I do this on a price?* Not a prediction market with order books and liquidity providers. Just me saying BONK is going down in the next hour, and somebody who thinks otherwise putting the same amount against me.
 
 Boardman Pools is that. It lets users and traders stake against their peers on the market movement of any token CoinGecko tracks on Solana, including tokens that started trading this morning.
 
@@ -166,7 +166,7 @@ There is no database. The board, your stakes, your history and your activity are
 
 ## 08 · Built for the hackathon
 
-Boardman existed before December as a one-on-one staking app for events, on Base. Pools is a new product. Nothing in this repository existed before 1 December 2026. I started it on 14 December for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (CoinGecko API x Superteam), Consumer Apps track.
+This is my first onchain product, and my first on Solana. Nothing in this repository existed before 1 December 2026. I started it on 14 December for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (CoinGecko API x Superteam), Consumer Apps track.
 
 Built in that time:
 
@@ -176,7 +176,6 @@ Built in that time:
 - trust signals in the UI: verified tokens, a "Lookalike" warning on copycats, a low-liquidity warning, and no staking on tokens without a CoinGecko price;
 - a test-SOL faucet, so anyone can try it without hunting for devnet SOL.
 
-Reused from Boardman: the brand, the design system and the copy rules.
 
 ## 09 · Repository map
 
